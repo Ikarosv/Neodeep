@@ -63,6 +63,7 @@ func _ready() -> void:
 	hud.swap_slots_requested.connect(func(a: int, b: int) -> void: net_session.request_swap_slots(a, b))
 	hud.craft_requested.connect(func(rid: String) -> void: net_session.request_craft(rid))
 	hud.spend_attr_requested.connect(func(ak: String) -> void: net_session.request_spend_attribute(ak))
+	hud.debug_action_requested.connect(func(act: String, arg: String) -> void: net_session.request_debug_action(act, arg))
 	net_session.feedback_message.connect(hud.show_toast)
 
 
@@ -138,6 +139,7 @@ func _physics_process(dt: float) -> void:
 		return
 
 	var inv_open: bool = hud.is_inventory_open()
+	var ui_blocks_mouse: bool = inv_open or hud.is_pointer_over_debug()
 
 	# Sample continuous inputs into abstract InputState
 	var mx: float = 0.0
@@ -146,8 +148,8 @@ func _physics_process(dt: float) -> void:
 	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
 		mx += 1.0
 	input_state.move_x = mx
-	input_state.primary_held = (not inv_open) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
-	input_state.secondary_held = (not inv_open) and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	input_state.primary_held = (not ui_blocks_mouse) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	input_state.secondary_held = (not ui_blocks_mouse) and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
 	input_state.aim_world = world_renderer.get_global_mouse_position()
 
 	# Keep chunks loaded around all players
@@ -169,7 +171,7 @@ func _physics_process(dt: float) -> void:
 	# Tile interaction & Combat
 	var cursor_tile: Vector2i = Vector2i(floori(input_state.aim_world.x / 16.0), floori(input_state.aim_world.y / 16.0))
 	var tile_center: Vector2 = Vector2((float(cursor_tile.x) + 0.5) * 16.0, (float(cursor_tile.y) + 0.5) * 16.0)
-	var cursor_valid: bool = (not inv_open) and lp.pos.distance_to(tile_center) <= NetSession.MAX_REACH_TILES * 16.0
+	var cursor_valid: bool = (not ui_blocks_mouse) and lp.pos.distance_to(tile_center) <= NetSession.MAX_REACH_TILES * 16.0
 	var cursor_can_mine: bool = true
 	if cursor_valid:
 		var bid_under: int = net_session.chunk_mgr.get_block_at(cursor_tile.x, cursor_tile.y)

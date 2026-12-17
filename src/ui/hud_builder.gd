@@ -13,10 +13,12 @@ signal slot_selected(idx: int)
 signal swap_slots_requested(idx_a: int, idx_b: int)
 signal craft_requested(recipe_id: String)
 signal spend_attr_requested(attr_key: String)
+signal debug_action_requested(action: String, arg: String)
 
 var menu_root: Control
 var continue_btn: Button
 var hud_root: Control
+var debug_panel: PanelContainer
 var debug_label: Label
 var status_label: Label
 var toast_label: Label
@@ -271,12 +273,53 @@ func _build_hud() -> void:
 		center_bottom.add_child(btn)
 		slot_buttons.append(btn)
 
-	# Optional F3 debug label
+	# Interactive F3 debug panel (telemetry + spawn enemies/boss/utilities)
+	debug_panel = PanelContainer.new()
+	debug_panel.position = Vector2(14, 96)
+	debug_panel.visible = false
+	var dbg_style: StyleBoxFlat = StyleBoxFlat.new()
+	dbg_style.bg_color = Color(0.06, 0.07, 0.12, 0.88)
+	dbg_style.border_color = Color(0.0, 0.72, 0.88, 0.75)
+	dbg_style.set_border_width_all(1)
+	dbg_style.set_content_margin_all(8)
+	debug_panel.add_theme_stylebox_override("panel", dbg_style)
+	hud_root.add_child(debug_panel)
+
+	var dbg_vbox: VBoxContainer = VBoxContainer.new()
+	dbg_vbox.add_theme_constant_override("separation", 6)
+	debug_panel.add_child(dbg_vbox)
+
 	debug_label = Label.new()
-	debug_label.position = Vector2(14, 96)
-	debug_label.visible = false
+	debug_label.add_theme_font_size_override("font_size", 11)
 	debug_label.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
-	hud_root.add_child(debug_label)
+	dbg_vbox.add_child(debug_label)
+
+	var dbg_grid: GridContainer = GridContainer.new()
+	dbg_grid.columns = 2
+	dbg_grid.add_theme_constant_override("h_separation", 4)
+	dbg_grid.add_theme_constant_override("v_separation", 4)
+	dbg_vbox.add_child(dbg_grid)
+
+	var dbg_buttons: Array[Array] = [
+		["+ Slime", "spawn_enemy", "slime_voltaic"],
+		["+ Espectro", "spawn_enemy", "cavern_wraith"],
+		["+ Boss Raiz", "spawn_boss", "boss_ironroot_warden"],
+		["Limpar Bixos", "clear_enemies", ""],
+		["Dia / Noite", "toggle_time", ""],
+		["Curar Tudo", "full_heal", ""],
+		["+5 Núcleo", "add_core_points", "5"],
+		["Kit Combate", "give_combat_kit", ""]
+	]
+	for spec in dbg_buttons:
+		var lbl: String = str(spec[0])
+		var act: String = str(spec[1])
+		var arg: String = str(spec[2])
+		var b: Button = Button.new()
+		b.text = lbl
+		b.custom_minimum_size = Vector2(98, 24)
+		b.add_theme_font_size_override("font_size", 11)
+		b.pressed.connect(func() -> void: debug_action_requested.emit(act, arg))
+		dbg_grid.add_child(b)
 
 
 func _build_inventory_panel() -> void:
@@ -405,6 +448,7 @@ func show_menu(msg: String = "") -> void:
 	menu_root.visible = true
 	hud_root.visible = false
 	inventory_panel.visible = false
+	debug_panel.visible = false
 	_selected_inv_slot = -1
 	status_label.text = msg
 	if continue_btn != null:
@@ -415,6 +459,7 @@ func show_hud() -> void:
 	menu_root.visible = false
 	hud_root.visible = true
 	inventory_panel.visible = false
+	debug_panel.visible = debug_visible
 	_selected_inv_slot = -1
 	_last_inv_revision = -1
 	_last_core_points = -1
@@ -441,7 +486,13 @@ func close_inventory() -> void:
 
 func toggle_debug() -> void:
 	debug_visible = not debug_visible
-	debug_label.visible = debug_visible
+	debug_panel.visible = debug_visible
+
+
+func is_pointer_over_debug() -> bool:
+	if not hud_root.visible or not debug_panel.visible:
+		return false
+	return debug_panel.get_global_rect().has_point(hud_root.get_viewport().get_mouse_position())
 
 
 func show_toast(msg: String) -> void:
@@ -532,7 +583,7 @@ func update_hud(
 		var tx: int = floori(player.pos.x / 16.0)
 		var ty: int = floori(player.pos.y / 16.0)
 		var cc: Vector2i = ChunkManager.world_to_chunk(tx, ty)
-		debug_label.text = "FPS: %d | Tile: (%d, %d) | Chunk: %s | Peers: %d | iFrame: %.2f" % [
+		debug_label.text = "FPS: %d | Tile: (%d, %d) | Chunk: %s\nPeers: %d | iFrame: %.2f" % [
 			fps, tx, ty, str(cc), peer_count, player.iframe_timer
 		]
 

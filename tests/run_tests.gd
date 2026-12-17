@@ -23,9 +23,10 @@ func _init() -> void:
 	_test_common_enemies_and_projectiles()
 	_test_boss_ironroot_warden_phases_and_core()
 	_test_save_and_load_roundtrip()
+	_test_debug_spawn_actions()
 
 	if _failures.is_empty():
-		print("ALL 15 TESTS PASSED")
+		print("ALL 16 TESTS PASSED")
 		quit(0)
 	else:
 		for f in _failures:
@@ -460,3 +461,35 @@ func _test_save_and_load_roundtrip() -> void:
 		DirAccess.remove_absolute(abs_dir)
 
 	_assert(saved and ok_data, "SaveManager persists and restores world seed, time, block deltas, attributes, and inventory")
+
+
+func _test_debug_spawn_actions() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var ns: NetSession = NetSession.new()
+	root.add_child(ns)
+	ns.setup(dl)
+	ns.start_solo(999)
+
+	ns.request_debug_action("spawn_enemy", "slime_voltaic")
+	ns.request_debug_action("spawn_enemy", "cavern_wraith")
+	var spawned_common: bool = ns.enemy_mgr.enemies.size() == 2
+
+	ns.request_debug_action("spawn_boss", "boss_ironroot_warden")
+	var boss_ok: bool = ns.enemy_mgr.get_active_boss() != null and ns.enemy_mgr.enemies.size() == 3
+
+	var was_night: bool = ns.day_night.is_night()
+	ns.request_debug_action("toggle_time")
+	var time_toggled: bool = ns.day_night.is_night() != was_night
+
+	ns.request_debug_action("add_core_points", "5")
+	ns.request_debug_action("give_combat_kit")
+	var lp: PlayerEntity = ns.get_local_player()
+	var kit_ok: bool = lp.core_points == 5 and lp.inventory.count_item("neo_blade") == 1 and lp.inventory.count_item("ironroot_seal") == 2
+
+	ns.request_debug_action("clear_enemies")
+	var cleared: bool = ns.enemy_mgr.enemies.is_empty() and ns.enemy_mgr.get_active_boss() == null
+
+	ns.stop_session()
+	ns.queue_free()
+	_assert(spawned_common and boss_ok and time_toggled and kit_ok and cleared, "Debug F3 actions spawn enemies/boss, toggle time, grant combat kit, and clear enemies")

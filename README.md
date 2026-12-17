@@ -28,7 +28,7 @@
 - `Tab` / `E` / `I`: Abrir **Mochila (36 slots) + Crafting + Atributos (6 stats)**
 - `=` / `-`: Ajustar zoom da câmera (`1.0x` a `2.2x`, padrão `1.4x`)
 - `Q` / `Ctrl + Q`: Jogar 1 item / pilha inteira do slot selecionado no chão
-- `F3`: Alternar overlay de debug (FPS, posição, chunk, ping/peers)
+- `F3`: Alternar Painel Debug (FPS, posição, chunk, spawn de inimigos/Boss 01, Dia/Noite e kit de combate)
 
 ### Rodar Testes Automatizados (`--headless`)
 ```powershell

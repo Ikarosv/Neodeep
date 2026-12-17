@@ -196,6 +196,15 @@ func request_spend_attribute(attr_key: String) -> void:
 		rpc_id(1, "_rpc_req_spend_attr", attr_key)
 
 
+func request_debug_action(action: String, arg: String = "") -> void:
+	if not is_active:
+		return
+	if is_host:
+		_server_apply_debug(get_local_peer_id(), action, arg)
+	else:
+		rpc_id(1, "_rpc_req_debug", action, arg)
+
+
 func step_drops(dt: float) -> void:
 	if not is_active or chunk_mgr == null or drop_mgr == null:
 		return
@@ -563,6 +572,56 @@ func _server_apply_spend_attr(pid: int, attr_key: String) -> void:
 	if pl.spend_core_point(attr_key):
 		_emit_feedback_to(pid, "%s aumentado para %d" % [attr_key, int(pl.attributes[attr_key])])
 		_sync_peer_inventory(pid)
+
+
+func _server_apply_debug(pid: int, action: String, arg: String) -> void:
+	var pl: PlayerEntity = players.get(pid, null) as PlayerEntity
+	if pl == null or chunk_mgr == null or enemy_mgr == null:
+		return
+
+	if action == "spawn_enemy":
+		var kind: String = arg if not arg.is_empty() else "slime_voltaic"
+		var spawn_pos: Vector2 = pl.pos + Vector2(float(pl.facing) * 110.0, -32.0)
+		var e: EnemyEntity = enemy_mgr.spawn_enemy(kind, spawn_pos, players.size(), data_loader)
+		_broadcast_feedback("Debug: %s spawnado" % e.name)
+	elif action == "spawn_boss":
+		var b: EnemyEntity = enemy_mgr.spawn_boss_ironroot(pl.pos, players.size(), data_loader)
+		if b != null:
+			_broadcast_feedback("Debug: Vigia da Raiz Férrea spawnado!")
+		else:
+			_emit_feedback_to(pid, "Já existe um chefe ativo!")
+	elif action == "clear_enemies":
+		enemy_mgr.clear()
+		_broadcast_feedback("Debug: inimigos removidos")
+	elif action == "toggle_time":
+		if day_night != null:
+			day_night.time_of_day = (10.0 / 24.0) if day_night.is_night() else (22.0 / 24.0)
+			chunk_mgr.update_ambient_sky(day_night.get_ambient_sky_light())
+			_broadcast_feedback("Debug: " + day_night.get_clock_string())
+	elif action == "full_heal":
+		pl.hp = pl.max_hp
+		pl.stamina = pl.max_stamina
+		pl.energy = pl.max_energy
+		_emit_feedback_to(pid, "Debug: vida/stamina/energia restauradas")
+	elif action == "add_core_points":
+		var pts: int = maxi(1, int(arg)) if arg.is_valid_int() else 5
+		pl.core_points += pts
+		_emit_feedback_to(pid, "Debug: +%d Pontos de Núcleo" % pts)
+	elif action == "give_combat_kit":
+		pl.inventory.add_item("neo_blade", 1, data_loader)
+		pl.inventory.add_item("copper_bow", 1, data_loader)
+		pl.inventory.add_item("spark_staff", 1, data_loader)
+		pl.inventory.add_item("healing_chime", 1, data_loader)
+		pl.inventory.add_item("minor_hp_potion", 5, data_loader)
+		pl.inventory.add_item("ironroot_seal", 2, data_loader)
+		_sync_peer_inventory(pid)
+		_emit_feedback_to(pid, "Debug: Kit de Combate adicionado")
+
+
+@rpc("any_peer", "reliable")
+func _rpc_req_debug(action: String, arg: String) -> void:
+	if is_host:
+		_server_apply_debug(multiplayer.get_remote_sender_id(), action, arg)
 
 
 @rpc("any_peer", "reliable")
