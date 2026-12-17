@@ -3,10 +3,10 @@ extends RefCounted
 
 ## Player runtime state (stats, stamina, energy, i-frames, 36-slot inventory, and network sync).
 
-const WIDTH: float = 18.0
-const HEIGHT: float = 38.0
-const HALF_W: float = 9.0
-const HALF_H: float = 19.0
+const WIDTH: float = 22.0
+const HEIGHT: float = 46.0
+const HALF_W: float = 11.0
+const HALF_H: float = 23.0
 const ATTACK_ANIM_DURATION: float = 0.28
 
 var peer_id: int = 1

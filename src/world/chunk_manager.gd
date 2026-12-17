@@ -97,7 +97,7 @@ func set_wall_at(wx: int, wy: int, wall_id: int, record_delta: bool = true) -> v
 
 func get_spawn_world_pos() -> Vector2:
 	var surf_y: int = world_gen.get_surface_y(0)
-	return Vector2(8.0, float((surf_y - 3) * TILE_SIZE))
+	return Vector2(8.0, float((surf_y - 4) * TILE_SIZE))
 
 
 func serialize_deltas() -> Dictionary:

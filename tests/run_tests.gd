@@ -74,10 +74,11 @@ func _test_art_loader() -> void:
 		if typeof(parsed) == TYPE_DICTIONARY and str(parsed.get("character", "")) == "viajante":
 			var anims: Dictionary = parsed.get("animations", {})
 			var base_w: int = int(parsed.get("baseSize", {}).get("w", 0))
-			vj_meta_ok = is_equal_approx(float(parsed.get("scale", 0.0)), 1.0) and base_w == 64 and anims.has("idle") and anims.has("move") and anims.has("jump") and anims.has("dodge") and anims.has("attack")
+			var base_h: int = int(parsed.get("baseSize", {}).get("h", 0))
+			vj_meta_ok = is_equal_approx(float(parsed.get("scale", 0.0)), 1.0) and base_w == 80 and base_h == 64 and anims.has("idle") and anims.has("move") and anims.has("jump") and anims.has("dodge") and anims.has("attack")
 	_assert(
-		ts != null and ts.get_width() == 128 and ts.get_height() == 64 and pl != null and pl.get_width() == 64 and pl.get_height() == 24 and it != null and it.get_width() == 128 and it.get_height() == 64 and vj != null and vj.get_width() == 384 and vj.get_height() == 192 and vj_meta_ok,
-		"ArtLoader loads tileset.png, player.png, items.png, and Viajante native spritesheet (384x192 + JSON)"
+		ts != null and ts.get_width() == 128 and ts.get_height() == 64 and pl != null and pl.get_width() == 64 and pl.get_height() == 24 and it != null and it.get_width() == 128 and it.get_height() == 64 and vj != null and vj.get_width() == 480 and vj.get_height() == 256 and vj_meta_ok,
+		"ArtLoader loads tileset.png, player.png, items.png, and Viajante 3-block spritesheet (480x256 + JSON)"
 	)
 
 
@@ -104,14 +105,14 @@ func _test_grid_physics_autostep_and_dodge() -> void:
 	var cm: ChunkManager = ChunkManager.new(99, dl)
 	var stone_id: int = dl.get_block_id("stone")
 	for x in range(-5, 11):
-		for y in range(4, 12):
+		for y in range(3, 12):
 			cm.set_block_at(x, y, 0, false)
 		cm.set_block_at(x, 10, stone_id, false)
 	for x in range(3, 11):
 		cm.set_block_at(x, 9, stone_id, false)
 
 	var p: PlayerEntity = PlayerEntity.new()
-	p.pos = Vector2(16.0, 110.0)
+	p.pos = Vector2(16.0, 100.0)
 	var inp: InputState = InputState.new()
 	for _i in range(40):
 		GridPhysics.step_player(p, inp, cm, 1.0 / 60.0)
@@ -120,14 +121,14 @@ func _test_grid_physics_autostep_and_dodge() -> void:
 	inp.move_x = 1.0
 	for _i in range(35):
 		GridPhysics.step_player(p, inp, cm, 1.0 / 60.0)
-	var stepped_up: bool = p.pos.x > 48.0 and p.pos.y < 130.0
+	var stepped_up: bool = p.pos.x > 48.0 and p.pos.y < 125.0
 
 	var stam_before: float = p.stamina
 	inp.dodge_pressed = true
 	GridPhysics.step_player(p, inp, cm, 1.0 / 60.0)
 	var dodged: bool = p.is_invulnerable() and p.stamina < stam_before
 
-	# Terraria-like tunnel clearance: blocked in 2-tile (32px) tunnel, passes in 3-tile (48px) tunnel
+	# Terraria-like 3-tile tunnel clearance: blocked in 2-tile (32px) tunnel, passes in 3-tile (48px) tunnel
 	var tunnel_2_blocked: bool = GridPhysics._collides_aabb(Vector2(16.0, 160.0 - PlayerEntity.HALF_H), cm) == false
 	cm.set_block_at(1, 7, stone_id, false) # ceiling at y=7 leaves y=8,9 open (32px)
 	var hits_2_tile: bool = GridPhysics._collides_aabb(Vector2(24.0, 160.0 - PlayerEntity.HALF_H), cm)
@@ -135,7 +136,7 @@ func _test_grid_physics_autostep_and_dodge() -> void:
 	cm.set_block_at(1, 6, stone_id, false) # ceiling at y=6 leaves y=7,8,9 open (48px)
 	var clears_3_tile: bool = not GridPhysics._collides_aabb(Vector2(24.0, 160.0 - PlayerEntity.HALF_H), cm)
 
-	_assert(landed and stepped_up and dodged and tunnel_2_blocked and hits_2_tile and clears_3_tile, "GridPhysics Terraria scale (18x38), auto-step, 3-tile clearance, and Dodge Roll")
+	_assert(landed and stepped_up and dodged and tunnel_2_blocked and hits_2_tile and clears_3_tile, "GridPhysics 3-block scale (22x46), auto-step, 3-tile clearance, and Dodge Roll")
 
 
 func _test_light_engine() -> void:

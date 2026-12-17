@@ -11,7 +11,7 @@ signal peer_joined(peer_id: int)
 signal peer_left(peer_id: int)
 
 const DEFAULT_PORT: int = 7777
-const MAX_REACH_TILES: float = 8.5
+const MAX_REACH_TILES: float = 9.0
 
 var is_active: bool = false
 var is_host: bool = true

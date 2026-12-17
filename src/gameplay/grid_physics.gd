@@ -4,12 +4,12 @@ extends RefCounted
 ## Side-view AABB physics on 16x16 tile grid with 1-tile auto-step & Elden-style Dodge Roll.
 
 const TILE_SIZE: float = 16.0
-const GRAVITY: float = 900.0
-const MAX_FALL_SPEED: float = 520.0
-const MOVE_SPEED: float = 152.0
-const JUMP_VELOCITY: float = -385.0
+const GRAVITY: float = 960.0
+const MAX_FALL_SPEED: float = 560.0
+const MOVE_SPEED: float = 160.0
+const JUMP_VELOCITY: float = -415.0
 
-const DODGE_SPEED: float = 290.0
+const DODGE_SPEED: float = 310.0
 const DODGE_DURATION: float = 0.22
 const DODGE_IFRAMES: float = 0.20
 const DODGE_COOLDOWN: float = 0.42

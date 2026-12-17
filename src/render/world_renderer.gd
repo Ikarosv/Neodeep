@@ -251,7 +251,7 @@ class _EntityOverlayNode extends Node2D:
 
 				if player_tex != null:
 					draw_set_transform(Vector2(pl.pos.x, pl.pos.y + PlayerEntity.HALF_H), 0.0, Vector2(float(pl.facing), 1.0))
-					draw_texture_rect_region(player_tex, Rect2(-16.0, -46.0, 32.0, 48.0), src_rect, tint)
+					draw_texture_rect_region(player_tex, Rect2(-16.0, -48.0, 32.0, 48.0), src_rect, tint)
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				else:
 					draw_rect(Rect2(pl.pos.x - PlayerEntity.HALF_W, pl.pos.y - PlayerEntity.HALF_H, PlayerEntity.WIDTH, PlayerEntity.HEIGHT), tint)
@@ -295,12 +295,12 @@ class _EntityOverlayNode extends Node2D:
 		if frames.is_empty():
 			return
 		var f: Dictionary = frames[clampi(frame_idx, 0, frames.size() - 1)]
-		var fw: float = float(f.get("w", 64))
-		var fh: float = float(f.get("h", 48))
+		var fw: float = float(f.get("w", 80))
+		var fh: float = float(f.get("h", 64))
 		var spr_scale: float = float(viajante_meta.get("scale", 1.0))
-		var anchor: Dictionary = viajante_meta.get("anchor", {"x": 20.0, "y": 46.0})
-		var ax: float = float(anchor.get("x", 20.0)) * spr_scale
-		var ay: float = float(anchor.get("y", 46.0)) * spr_scale
+		var anchor: Dictionary = viajante_meta.get("anchor", {"x": 25.0, "y": 62.0})
+		var ax: float = float(anchor.get("x", 25.0)) * spr_scale
+		var ay: float = float(anchor.get("y", 62.0)) * spr_scale
 
 		var draw_w: float = fw * spr_scale
 		var draw_h: float = fh * spr_scale
