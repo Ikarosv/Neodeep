@@ -211,6 +211,38 @@
         { "item": "copper_bar", "amount": 4 },
         { "item": "neo_crystal", "amount": 4 }
       ]
+    },
+    {
+      "id": "craft_minor_hp_potion",
+      "output": "minor_hp_potion",
+      "amount": 2,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 2 },
+        { "item": "dirt", "amount": 2 },
+        { "item": "torch", "amount": 1 }
+      ]
+    },
+    {
+      "id": "craft_energy_elixir",
+      "output": "energy_elixir",
+      "amount": 2,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "neo_crystal", "amount": 1 },
+        { "item": "torch", "amount": 1 }
+      ]
+    },
+    {
+      "id": "craft_ironroot_seal",
+      "output": "ironroot_seal",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 8 },
+        { "item": "iron_bar", "amount": 3 },
+        { "item": "torch", "amount": 2 }
+      ]
     }
   ]
 }

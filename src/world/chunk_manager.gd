@@ -12,6 +12,7 @@ var light_engine: LightEngine
 var chunks: Dictionary = {} # Vector2i -> Chunk
 var modified_blocks: Dictionary = {} # Vector2i (world tile) -> int block_id
 var modified_walls: Dictionary = {} # Vector2i (world tile) -> int wall_id
+var current_ambient_sky: Color = Color(0.95, 0.97, 1.0, 1.0)
 
 
 func _init(p_seed: int, p_data: DataLoader) -> void:
@@ -43,7 +44,7 @@ func get_or_create_chunk(cc: Vector2i) -> Chunk:
 		var wt: Vector2i = k
 		if wt.x >= base_wx and wt.x < base_wx + Chunk.SIZE and wt.y >= base_wy and wt.y < base_wy + Chunk.SIZE:
 			chunk.set_wall(wt.x - base_wx, wt.y - base_wy, int(modified_walls[k]))
-	light_engine.compute_chunk_light(chunk, world_gen)
+	light_engine.compute_chunk_light(chunk, world_gen, current_ambient_sky)
 	chunks[cc] = chunk
 	return chunk
 
@@ -82,7 +83,7 @@ func set_block_at(wx: int, wy: int, block_id: int, record_delta: bool = true) ->
 	chunk.set_block(lc.x, lc.y, block_id)
 	if record_delta:
 		modified_blocks[Vector2i(wx, wy)] = block_id
-	light_engine.compute_chunk_light(chunk, world_gen)
+	light_engine.compute_chunk_light(chunk, world_gen, current_ambient_sky)
 
 
 func set_wall_at(wx: int, wy: int, wall_id: int, record_delta: bool = true) -> void:
@@ -92,7 +93,19 @@ func set_wall_at(wx: int, wy: int, wall_id: int, record_delta: bool = true) -> v
 	chunk.set_wall(lc.x, lc.y, wall_id)
 	if record_delta:
 		modified_walls[Vector2i(wx, wy)] = wall_id
-	light_engine.compute_chunk_light(chunk, world_gen)
+	light_engine.compute_chunk_light(chunk, world_gen, current_ambient_sky)
+
+
+func update_ambient_sky(sky_col: Color) -> void:
+	var diff: float = absf(sky_col.r - current_ambient_sky.r) + absf(sky_col.g - current_ambient_sky.g) + absf(sky_col.b - current_ambient_sky.b)
+	if diff <= 0.03:
+		return
+	current_ambient_sky = sky_col
+	for cc_val in chunks.keys():
+		var cc: Vector2i = cc_val
+		if cc.y <= 1:
+			var ch: Chunk = chunks[cc] as Chunk
+			light_engine.compute_chunk_light(ch, world_gen, current_ambient_sky)
 
 
 func get_spawn_world_pos() -> Vector2:

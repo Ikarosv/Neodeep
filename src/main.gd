@@ -14,6 +14,7 @@ var input_state: InputState = InputState.new()
 var _net_sync_accum: float = 0.0
 var _mine_cooldown: float = 0.0
 var _place_cooldown: float = 0.0
+var _attack_cooldown: float = 0.0
 
 
 func _ready() -> void:
@@ -26,7 +27,7 @@ func _ready() -> void:
 	add_child(sky_layer)
 	sky_rect = ColorRect.new()
 	sky_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	sky_rect.color = Color(0.369, 0.620, 0.902, 1.0) # #5E9EE6
+	sky_rect.color = Color(0.369, 0.620, 0.902, 1.0)
 	sky_layer.add_child(sky_rect)
 
 	world_renderer = WorldRenderer.new()
@@ -36,7 +37,7 @@ func _ready() -> void:
 
 	camera = Camera2D.new()
 	camera.name = "MainCamera"
-	camera.zoom = Vector2(2.0, 2.0)
+	camera.zoom = Vector2(1.4, 1.4)
 	camera.position_smoothing_enabled = true
 	camera.position_smoothing_speed = 10.0
 	add_child(camera)
@@ -53,12 +54,15 @@ func _ready() -> void:
 	add_child(hud)
 	hud.setup()
 	hud.solo_requested.connect(func(s: int) -> void: net_session.start_solo(s))
+	hud.continue_requested.connect(func() -> void: net_session.load_saved_world("world_1"))
+	hud.save_requested.connect(func() -> void: net_session.save_current_world("world_1"))
 	hud.host_requested.connect(func(s: int, p: int) -> void: net_session.host_coop(s, p))
 	hud.join_requested.connect(func(ip: String, p: int) -> void: net_session.join_coop(ip, p))
 	hud.quit_to_menu_requested.connect(_on_quit_to_menu)
 	hud.slot_selected.connect(func(idx: int) -> void: input_state.hotbar_slot = idx)
 	hud.swap_slots_requested.connect(func(a: int, b: int) -> void: net_session.request_swap_slots(a, b))
 	hud.craft_requested.connect(func(rid: String) -> void: net_session.request_craft(rid))
+	hud.spend_attr_requested.connect(func(ak: String) -> void: net_session.request_spend_attribute(ak))
 	net_session.feedback_message.connect(hud.show_toast)
 
 
@@ -76,6 +80,8 @@ func _on_session_failed(reason: String) -> void:
 
 
 func _on_quit_to_menu() -> void:
+	if net_session.is_active and net_session.is_host:
+		net_session.save_current_world("world_1")
 	net_session.stop_session()
 	world_renderer.clear_world()
 	hud.show_menu()
@@ -93,6 +99,15 @@ func _unhandled_input(event: InputEvent) -> void:
 			elif kev.keycode == KEY_ESCAPE:
 				if hud.is_inventory_open():
 					hud.close_inventory()
+			elif kev.keycode == KEY_F:
+				if net_session.is_active and not hud.is_inventory_open():
+					net_session.request_parry()
+			elif kev.keycode == KEY_EQUAL or kev.keycode == KEY_KP_ADD:
+				var z_in: float = clampf(camera.zoom.x + 0.15, 1.0, 2.2)
+				camera.zoom = Vector2(z_in, z_in)
+			elif kev.keycode == KEY_MINUS or kev.keycode == KEY_KP_SUBTRACT:
+				var z_out: float = clampf(camera.zoom.x - 0.15, 1.0, 2.2)
+				camera.zoom = Vector2(z_out, z_out)
 			elif kev.keycode == KEY_Q:
 				if net_session.is_active and not hud.is_inventory_open():
 					var lp: PlayerEntity = net_session.get_local_player()
@@ -143,14 +158,15 @@ func _physics_process(dt: float) -> void:
 	GridPhysics.step_player(lp, input_state, net_session.chunk_mgr, dt)
 	input_state.reset_edges()
 
-	net_session.step_drops(dt)
+	net_session.step_simulation(dt)
 	camera.position = lp.pos
 
-	# Smooth underground sky tint by player depth
+	# Sky tint blends Day/Night cycle with underground depth
+	var day_sky: Color = net_session.day_night.get_sky_color() if net_session.day_night != null else Color(0.369, 0.620, 0.902)
 	var depth_t: float = clampf((lp.pos.y / 16.0 - 10.0) / 50.0, 0.0, 1.0)
-	sky_rect.color = Color(0.369, 0.620, 0.902).lerp(Color(0.04, 0.035, 0.08), depth_t)
+	sky_rect.color = day_sky.lerp(Color(0.04, 0.035, 0.08), depth_t)
 
-	# Tile interaction cursor
+	# Tile interaction & Combat
 	var cursor_tile: Vector2i = Vector2i(floori(input_state.aim_world.x / 16.0), floori(input_state.aim_world.y / 16.0))
 	var tile_center: Vector2 = Vector2((float(cursor_tile.x) + 0.5) * 16.0, (float(cursor_tile.y) + 0.5) * 16.0)
 	var cursor_valid: bool = (not inv_open) and lp.pos.distance_to(tile_center) <= NetSession.MAX_REACH_TILES * 16.0
@@ -161,16 +177,37 @@ func _physics_process(dt: float) -> void:
 			var bdef: Dictionary = data_loader.get_block(bid_under)
 			cursor_can_mine = lp.get_selected_tool_power(data_loader) >= int(bdef.get("hardness", 1))
 
+	var sel_id: String = lp.get_selected_item_id()
+	var sel_def: Dictionary = data_loader.get_item(sel_id)
+	var sel_kind: String = str(sel_def.get("kind", ""))
+	var is_combat_or_use: bool = sel_kind in ["weapon", "consumable", "summon", "core"]
+
 	_mine_cooldown = maxf(0.0, _mine_cooldown - dt)
 	_place_cooldown = maxf(0.0, _place_cooldown - dt)
-	if input_state.primary_held and _mine_cooldown <= 0.0:
-		lp.trigger_attack_anim()
-		if cursor_valid:
-			net_session.request_mine_tile(cursor_tile.x, cursor_tile.y)
-		_mine_cooldown = 0.14
-	elif cursor_valid and input_state.secondary_held and _place_cooldown <= 0.0:
-		net_session.request_place_tile(cursor_tile.x, cursor_tile.y, lp.selected_slot)
-		_place_cooldown = 0.14
+	_attack_cooldown = maxf(0.0, _attack_cooldown - dt)
+
+	if input_state.primary_held:
+		if is_combat_or_use:
+			if _attack_cooldown <= 0.0:
+				net_session.request_attack(input_state.aim_world)
+				if sel_kind == "weapon":
+					lp.trigger_attack_anim()
+				_attack_cooldown = 0.26
+		elif _mine_cooldown <= 0.0:
+			lp.trigger_attack_anim()
+			if cursor_valid:
+				net_session.request_mine_tile(cursor_tile.x, cursor_tile.y)
+			_mine_cooldown = 0.14
+	elif input_state.secondary_held and _place_cooldown <= 0.0:
+		if sel_kind == "weapon":
+			net_session.request_parry()
+			_place_cooldown = 0.25
+		elif sel_kind in ["consumable", "summon", "core"]:
+			net_session.request_attack(input_state.aim_world)
+			_place_cooldown = 0.26
+		elif cursor_valid:
+			net_session.request_place_tile(cursor_tile.x, cursor_tile.y, lp.selected_slot)
+			_place_cooldown = 0.14
 
 	# Network sync at 20 Hz
 	_net_sync_accum += dt
@@ -179,5 +216,18 @@ func _physics_process(dt: float) -> void:
 		net_session.send_local_player_snapshot()
 
 	var drops_dict: Dictionary = net_session.drop_mgr.drops if net_session.drop_mgr != null else {}
-	world_renderer.sync_world(net_session.chunk_mgr, net_session.players, drops_dict, camera.position, cursor_tile, cursor_valid, cursor_can_mine)
-	hud.update_hud(lp, data_loader, net_session.chunk_mgr, net_session.players.size(), Engine.get_frames_per_second())
+	var enemies_dict: Dictionary = net_session.enemy_mgr.enemies if net_session.enemy_mgr != null else {}
+	var proj_arr: Array = net_session.enemy_mgr.projectiles if net_session.enemy_mgr != null else []
+	var boss_ent: EnemyEntity = net_session.enemy_mgr.get_active_boss() if net_session.enemy_mgr != null else null
+	world_renderer.sync_world(
+		net_session.chunk_mgr,
+		net_session.players,
+		drops_dict,
+		enemies_dict,
+		proj_arr,
+		camera.position,
+		cursor_tile,
+		cursor_valid and not is_combat_or_use,
+		cursor_can_mine
+	)
+	hud.update_hud(lp, data_loader, net_session.chunk_mgr, net_session.day_night, boss_ent, net_session.players.size(), Engine.get_frames_per_second())

@@ -8,6 +8,11 @@ const HEIGHT: float = 46.0
 const HALF_W: float = 11.0
 const HALF_H: float = 23.0
 const ATTACK_ANIM_DURATION: float = 0.28
+const PARRY_DURATION: float = 0.22
+const PARRY_COOLDOWN: float = 0.65
+const PARRY_STAMINA_COST: float = 12.0
+const HURT_IFRAMES: float = 0.45
+const POTION_COOLDOWN: float = 2.5
 
 var peer_id: int = 1
 var display_name: String = "Viajante"
@@ -32,6 +37,11 @@ var dodge_dir: int = 1
 var walk_anim_time: float = 0.0
 var anim_time: float = 0.0
 var attack_anim_timer: float = 0.0
+var parry_window: float = 0.0
+var parry_cooldown: float = 0.0
+var hurt_timer: float = 0.0
+var potion_cooldown: float = 0.0
+var defeated_bosses: Array[String] = []
 
 # 6 attributes (upgradable via Boss Cores & rare relics, no XP/Level)
 var attributes: Dictionary = {
@@ -55,10 +65,50 @@ func give_starter_kit(data_loader: DataLoader) -> void:
 	inventory.add_item("wood_sword", 1, data_loader)
 	inventory.add_item("torch", 12, data_loader)
 	inventory.add_item("wood_planks", 10, data_loader)
+	recalc_stats()
+	hp = max_hp
+	stamina = max_stamina
+	energy = max_energy
+
+
+func recalc_stats() -> void:
+	var vit: int = int(attributes.get("VIT", 10))
+	var vig: int = int(attributes.get("VIG", 10))
+	var intl: int = int(attributes.get("INT", 10))
+	max_hp = 100.0 + float(maxi(0, vit - 10)) * 15.0
+	max_stamina = 100.0 + float(maxi(0, vig - 10)) * 10.0
+	max_energy = 60.0 + float(maxi(0, intl - 10)) * 10.0
+	hp = minf(hp, max_hp)
+	stamina = minf(stamina, max_stamina)
+	energy = minf(energy, max_energy)
+
+
+func spend_core_point(attr_key: String) -> bool:
+	if core_points <= 0 or not attributes.has(attr_key):
+		return false
+	attributes[attr_key] = int(attributes[attr_key]) + 1
+	core_points -= 1
+	recalc_stats()
+	if attr_key == "VIT":
+		hp = minf(max_hp, hp + 15.0)
+	return true
+
+
+func trigger_parry() -> bool:
+	if parry_cooldown > 0.0 or dodge_timer > 0.0 or stamina < PARRY_STAMINA_COST:
+		return false
+	stamina -= PARRY_STAMINA_COST
+	parry_window = PARRY_DURATION
+	parry_cooldown = PARRY_COOLDOWN
+	return true
+
+
+func is_parrying() -> bool:
+	return parry_window > 0.0
 
 
 func is_invulnerable() -> bool:
-	return iframe_timer > 0.0
+	return iframe_timer > 0.0 or hurt_timer > 0.0
 
 
 func trigger_attack_anim() -> void:
@@ -101,6 +151,8 @@ func to_net_dict() -> Dictionary:
 		"iframe": iframe_timer,
 		"dodge": dodge_timer,
 		"atk": attack_anim_timer,
+		"parry": parry_window,
+		"hurt": hurt_timer,
 		"slot": selected_slot
 	}
 
@@ -113,5 +165,7 @@ func apply_net_dict(d: Dictionary) -> void:
 	iframe_timer = float(d.get("iframe", 0.0))
 	dodge_timer = float(d.get("dodge", 0.0))
 	attack_anim_timer = float(d.get("atk", 0.0))
+	parry_window = float(d.get("parry", 0.0))
+	hurt_timer = float(d.get("hurt", 0.0))
 	selected_slot = int(d.get("slot", selected_slot))
 	display_name = str(d.get("name", display_name))

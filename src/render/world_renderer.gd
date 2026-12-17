@@ -1,7 +1,7 @@
 class_name WorldRenderer
 extends Node2D
 
-## Code-first 2D renderer: TileMapLayers, multiplicative RGB tile lighting, drops, players & cursor.
+## Code-first 2D renderer: TileMapLayers, RGB tile lighting, drops, enemies, boss & players.
 
 const TILE_SIZE: int = 16
 
@@ -105,6 +105,8 @@ func sync_world(
 	chunk_mgr: ChunkManager,
 	players: Dictionary,
 	drops: Dictionary,
+	enemies: Dictionary,
+	projectiles: Array,
 	cam_pos: Vector2,
 	cursor_tile: Vector2i,
 	cursor_valid: bool,
@@ -136,6 +138,8 @@ func sync_world(
 		eo.data_loader = data_loader
 		eo.players = players
 		eo.drops = drops
+		eo.enemies = enemies
+		eo.projectiles = projectiles
 		eo.player_tex = _player_tex
 		eo.viajante_tex = _viajante_tex
 		eo.viajante_meta = _viajante_meta
@@ -180,8 +184,8 @@ class _LightOverlayNode extends Node2D:
 			return
 		var center_tx: int = floori(cam_pos.x / 16.0)
 		var center_ty: int = floori(cam_pos.y / 16.0)
-		var half_w: int = 34
-		var half_h: int = 22
+		var half_w: int = 44
+		var half_h: int = 28
 		for wy in range(center_ty - half_h, center_ty + half_h + 1):
 			for wx in range(center_tx - half_w, center_tx + half_w + 1):
 				var cc: Vector2i = ChunkManager.world_to_chunk(wx, wy)
@@ -199,6 +203,8 @@ class _EntityOverlayNode extends Node2D:
 	var data_loader: DataLoader
 	var players: Dictionary = {}
 	var drops: Dictionary = {}
+	var enemies: Dictionary = {}
+	var projectiles: Array = []
 	var player_tex: Texture2D
 	var viajante_tex: Texture2D
 	var viajante_meta: Dictionary = {}
@@ -234,10 +240,25 @@ class _EntityOverlayNode extends Node2D:
 			else:
 				draw_rect(dest, Color(0.95, 0.85, 0.35))
 
+		# Enemies & Boss 01
+		for e_val in enemies.values():
+			var e: EnemyEntity = e_val as EnemyEntity
+			_draw_enemy(e)
+
+		# Projectiles & Boss Hazards
+		for pr_val in projectiles:
+			var pr: Dictionary = pr_val
+			_draw_projectile(pr)
+
 		# Players
 		for p_val in players.values():
 			var pl: PlayerEntity = p_val as PlayerEntity
-			var tint: Color = Color(0.5, 0.95, 1.0, 0.9) if pl.is_invulnerable() else Color.WHITE
+			var tint: Color = Color.WHITE
+			if pl.hurt_timer > 0.25:
+				tint = Color(1.0, 0.45, 0.45, 0.95)
+			elif pl.is_invulnerable():
+				tint = Color(0.5, 0.95, 1.0, 0.9)
+
 			if viajante_tex != null and viajante_meta.has("animations"):
 				_draw_viajante(pl, tint)
 			else:
@@ -255,6 +276,79 @@ class _EntityOverlayNode extends Node2D:
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				else:
 					draw_rect(Rect2(pl.pos.x - PlayerEntity.HALF_W, pl.pos.y - PlayerEntity.HALF_H, PlayerEntity.WIDTH, PlayerEntity.HEIGHT), tint)
+
+			if pl.is_parrying():
+				var arc_pos: Vector2 = pl.pos + Vector2(float(pl.facing) * 16.0, -4.0)
+				draw_arc(arc_pos, 18.0, -1.1 if pl.facing > 0 else 2.0, 1.1 if pl.facing > 0 else 4.2, 8, Color(1.0, 0.90, 0.45, 0.9), 2.5)
+
+
+	func _draw_enemy(e: EnemyEntity) -> void:
+		var flash: bool = e.hurt_flash > 0.0
+		if e.kind == "slime_voltaic":
+			var body_col: Color = Color.WHITE if flash else Color(0.0, 0.88, 1.0, 0.88)
+			var r: Rect2 = Rect2(e.pos.x - e.half_w(), e.pos.y - e.half_h(), e.width, e.height)
+			draw_rect(r, Color(0.08, 0.06, 0.12), true)
+			draw_rect(r.grow(-1.0), body_col, true)
+			draw_circle(e.pos + Vector2(0.0, -2.0), 4.0, Color(0.50, 0.95, 1.0))
+		elif e.kind == "cavern_wraith":
+			var robe_col: Color = Color.WHITE if flash else Color(0.18, 0.19, 0.26, 0.92)
+			var r: Rect2 = Rect2(e.pos.x - e.half_w(), e.pos.y - e.half_h(), e.width, e.height)
+			draw_rect(r, Color(0.08, 0.06, 0.12), true)
+			draw_rect(r.grow(-1.0), robe_col, true)
+			draw_rect(Rect2(e.pos.x + float(e.facing) * 3.0, e.pos.y - 10.0, 4.0, 3.0), Color(0.92, 0.50, 0.99))
+		elif e.kind == "boss_ironroot_warden":
+			var col_bark: Color = Color.WHITE if flash else Color(0.42, 0.27, 0.16)
+			var col_iron: Color = Color.WHITE if flash else Color(0.60, 0.64, 0.72)
+			var col_core: Color = Color(1.0, 0.23, 0.36) if e.phase == 2 else Color(1.0, 0.67, 0.0)
+			var y_squish: float = 16.0 if e.is_staggered() else 0.0
+			var body_r: Rect2 = Rect2(e.pos.x - e.half_w(), e.pos.y - e.half_h() + y_squish, e.width, e.height - y_squish)
+			draw_rect(body_r.grow(2.0), Color(0.08, 0.06, 0.12), true)
+			draw_rect(body_r, col_bark, true)
+			draw_rect(Rect2(body_r.position.x + 4.0, body_r.position.y + 6.0, e.width - 8.0, 18.0), col_iron, true)
+			# Core in chest
+			var core_pos: Vector2 = e.pos + Vector2(0.0, y_squish * 0.5)
+			draw_circle(core_pos, 10.0 if e.is_staggered() else 7.0, col_core)
+			# Giant club arm (raised during hold/windup)
+			var raised: bool = e.state == "slam_hold" or e.state == "sweep_windup" or e.state == "charge_windup"
+			var club_x: float = e.pos.x + float(e.facing) * (20.0 if raised else 36.0)
+			var club_y: float = e.pos.y - (52.0 if raised else 6.0) + y_squish
+			draw_rect(Rect2(club_x - 8.0, club_y, 16.0, 34.0), Color(0.27, 0.16, 0.09), true)
+			if e.telegraph_color != "none":
+				var t_col: Color = Color(1.0, 0.23, 0.36, 0.85) if e.telegraph_color == "crimson" else (Color(1.0, 0.67, 0.0, 0.85) if e.telegraph_color == "amber" else Color(1.0, 1.0, 1.0, 0.85))
+				draw_circle(Vector2(club_x, club_y + 10.0), 14.0, Color(t_col.r, t_col.g, t_col.b, 0.28))
+				draw_arc(Vector2(club_x, club_y + 10.0), 14.0, 0.0, TAU, 16, t_col, 2.0)
+
+		# Small health bar for non-boss enemies
+		if not e.is_boss and e.hp < e.max_hp:
+			var bw: float = 28.0
+			var bx: float = e.pos.x - bw * 0.5
+			var by: float = e.pos.y - e.half_h() - 8.0
+			draw_rect(Rect2(bx, by, bw, 3.0), Color(0.1, 0.1, 0.15))
+			draw_rect(Rect2(bx, by, bw * clampf(e.hp / e.max_hp, 0.0, 1.0), 3.0), Color(0.90, 0.22, 0.34))
+
+
+	func _draw_projectile(pr: Dictionary) -> void:
+		var ppos: Vector2 = Vector2(float(pr["x"]), float(pr["y"]))
+		var kind: String = str(pr["kind"])
+		var age: float = float(pr["age"])
+		var delay: float = float(pr["delay"])
+		if kind == "arrow":
+			var vel: Vector2 = Vector2(float(pr["vx"]), float(pr["vy"])).normalized()
+			draw_line(ppos - vel * 6.0, ppos + vel * 6.0, Color(0.83, 0.86, 0.92), 2.0)
+		elif kind == "spark_bolt":
+			draw_circle(ppos, 5.0, Color(0.0, 0.90, 1.0, 0.85))
+			draw_circle(ppos, 2.5, Color(0.50, 0.95, 1.0))
+		elif kind == "root_spike":
+			if age < delay:
+				draw_rect(Rect2(ppos.x - 10.0, ppos.y + 8.0, 20.0, 4.0), Color(1.0, 0.23, 0.36, 0.85))
+			else:
+				draw_rect(Rect2(ppos.x - 6.0, ppos.y - 18.0, 12.0, 28.0), Color(0.42, 0.27, 0.16))
+				draw_rect(Rect2(ppos.x - 4.0, ppos.y - 16.0, 8.0, 6.0), Color(1.0, 0.67, 0.0))
+		elif kind == "shockwave":
+			draw_rect(Rect2(ppos.x - 12.0, ppos.y - 8.0, 24.0, 16.0), Color(1.0, 0.43, 0.0, 0.85))
+		elif kind == "spore_orb":
+			draw_circle(ppos, 7.0, Color(1.0, 0.23, 0.36, 0.75))
+			draw_circle(ppos, 3.5, Color(1.0, 0.90, 0.50))
 
 
 	func _draw_viajante(pl: PlayerEntity, tint: Color) -> void:
@@ -309,12 +403,14 @@ class _EntityOverlayNode extends Node2D:
 		draw_texture_rect_region(viajante_tex, Rect2(-ax, -ay, draw_w, draw_h), src_rect, tint)
 		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
+
 	func _get_drop_glow(item_id: String) -> Color:
-		if item_id == "neo_crystal" or item_id == "neo_table":
+		if item_id == "neo_crystal" or item_id == "neo_table" or item_id == "energy_elixir":
 			return Color(0.0, 0.9, 1.0, 0.25)
-		if item_id == "torch" or item_id == "furnace":
-			return Color(1.0, 0.67, 0.0, 0.24)
+		if item_id == "torch" or item_id == "furnace" or item_id == "ironroot_core" or item_id == "ironroot_seal":
+			return Color(1.0, 0.67, 0.0, 0.28)
 		return Color(0, 0, 0, 0)
+
 
 	func _resolve_item_sprite(item_id: String) -> Dictionary:
 		if data_loader == null or not data_loader.items_by_id.has(item_id):

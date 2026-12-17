@@ -300,6 +300,59 @@
       "tier": 2,
       "max_stack": 10,
       "place_block": "neo_table"
+    },
+    {
+      "id": "minor_hp_potion",
+      "name": "Frasco de Vida Menor",
+      "kind": "consumable",
+      "heal": 45,
+      "tier": 0,
+      "max_stack": 20,
+      "icon_coords": [6, 1],
+      "place_block": null
+    },
+    {
+      "id": "energy_elixir",
+      "name": "Elixir de Energia",
+      "kind": "consumable",
+      "restore_energy": 40,
+      "tier": 1,
+      "max_stack": 20,
+      "icon_coords": [7, 1],
+      "place_block": null
+    },
+    {
+      "id": "ironroot_seal",
+      "name": "Selo da Raiz Férrea",
+      "kind": "summon",
+      "summon_boss": "boss_ironroot_warden",
+      "tier": 1,
+      "max_stack": 5,
+      "icon_coords": [0, 2],
+      "place_block": null
+    },
+    {
+      "id": "ironroot_core",
+      "name": "Núcleo de Raiz Férrea",
+      "kind": "core",
+      "core_points": 2,
+      "tier": 1,
+      "max_stack": 5,
+      "icon_coords": [1, 2],
+      "place_block": null
+    },
+    {
+      "id": "ironroot_greatsword",
+      "name": "Montante da Raiz Férrea",
+      "kind": "weapon",
+      "damage": 34,
+      "stagger": 36,
+      "archetype_hint": "guerreiro",
+      "scaling": { "FOR": "A", "VIT": "C" },
+      "tier": 2,
+      "max_stack": 1,
+      "icon_coords": [2, 2],
+      "place_block": null
     }
   ]
 }

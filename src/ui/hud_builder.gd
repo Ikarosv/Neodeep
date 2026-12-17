@@ -1,21 +1,31 @@
 class_name HudBuilder
 extends CanvasLayer
 
-## Code-first UI: clean start menu, minimal HUD, 36-slot backpack + crafting panel, and F3 debug.
+## Code-first UI: start menu, minimal HUD, Boss Bar, 36-slot backpack + crafting + 6 attributes.
 
 signal solo_requested(seed_val: int)
+signal continue_requested()
+signal save_requested()
 signal host_requested(seed_val: int, port: int)
 signal join_requested(ip: String, port: int)
 signal quit_to_menu_requested()
 signal slot_selected(idx: int)
 signal swap_slots_requested(idx_a: int, idx_b: int)
 signal craft_requested(recipe_id: String)
+signal spend_attr_requested(attr_key: String)
 
 var menu_root: Control
+var continue_btn: Button
 var hud_root: Control
 var debug_label: Label
 var status_label: Label
 var toast_label: Label
+var clock_label: Label
+
+var boss_panel: VBoxContainer
+var boss_name_label: Label
+var boss_hp_bar: ProgressBar
+var boss_poise_bar: ProgressBar
 
 var seed_input: LineEdit
 var ip_input: LineEdit
@@ -27,10 +37,12 @@ var energy_bar: ProgressBar
 var slot_buttons: Array[Button] = []
 var debug_visible: bool = false
 
-# Inventory & Crafting panel
+# Inventory, Attributes & Crafting panel
 var inventory_panel: PanelContainer
 var inv_slot_buttons: Array[Button] = []
 var inv_detail_label: Label
+var core_points_label: Label
+var attr_buttons: Dictionary = {} # attr_key -> Button
 var stations_label: Label
 var craft_list: VBoxContainer
 
@@ -41,6 +53,7 @@ var _icon_cache: Dictionary = {} # item_id -> Texture2D
 var _selected_inv_slot: int = -1
 var _last_inv_revision: int = -1
 var _last_stations_key: String = ""
+var _last_core_points: int = -1
 var _toast_timer: float = 0.0
 
 
@@ -95,10 +108,15 @@ func _build_menu() -> void:
 	vbox.add_child(title)
 
 	var sub: Label = Label.new()
-	sub.text = "Marco 1 • Sandbox 2D"
+	sub.text = "Marco 1 • Vertical Slice"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_color_override("font_color", Color(0.75, 0.80, 0.90))
 	vbox.add_child(sub)
+
+	continue_btn = Button.new()
+	continue_btn.text = "Continuar Mundo Salvo"
+	continue_btn.pressed.connect(func() -> void: continue_requested.emit())
+	vbox.add_child(continue_btn)
 
 	seed_input = LineEdit.new()
 	seed_input.text = "2026"
@@ -106,7 +124,7 @@ func _build_menu() -> void:
 	vbox.add_child(seed_input)
 
 	var solo_btn: Button = Button.new()
-	solo_btn.text = "Jogar Solo"
+	solo_btn.text = "Novo Mundo Solo"
 	solo_btn.pressed.connect(func() -> void: solo_requested.emit(_parse_seed()))
 	vbox.add_child(solo_btn)
 
@@ -152,7 +170,7 @@ func _build_hud() -> void:
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(hud_root)
 
-	# Top-left bars (HP / Stamina / Energy)
+	# Top-left bars (HP / Stamina / Energy) + Clock
 	var bars_box: VBoxContainer = VBoxContainer.new()
 	bars_box.position = Vector2(14, 14)
 	bars_box.custom_minimum_size = Vector2(210, 0)
@@ -166,16 +184,51 @@ func _build_hud() -> void:
 	bars_box.add_child(stamina_bar)
 	bars_box.add_child(energy_bar)
 
-	# Top-right action buttons (Mochila + Menu)
+	clock_label = Label.new()
+	clock_label.text = "08:00 • Dia"
+	clock_label.add_theme_font_size_override("font_size", 12)
+	clock_label.add_theme_color_override("font_color", Color(0.90, 0.94, 1.0))
+	bars_box.add_child(clock_label)
+
+	# Top-center Boss Health & Poise Bar
+	boss_panel = VBoxContainer.new()
+	boss_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	boss_panel.offset_left = -220
+	boss_panel.offset_top = 14
+	boss_panel.offset_right = 220
+	boss_panel.offset_bottom = 66
+	boss_panel.add_theme_constant_override("separation", 3)
+	boss_panel.visible = false
+	hud_root.add_child(boss_panel)
+
+	boss_name_label = Label.new()
+	boss_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	boss_name_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.35))
+	boss_panel.add_child(boss_name_label)
+
+	boss_hp_bar = _make_bar(Color(0.88, 0.16, 0.28))
+	boss_hp_bar.custom_minimum_size = Vector2(440, 14)
+	boss_panel.add_child(boss_hp_bar)
+
+	boss_poise_bar = _make_bar(Color(1.0, 0.67, 0.0))
+	boss_poise_bar.custom_minimum_size = Vector2(440, 6)
+	boss_panel.add_child(boss_poise_bar)
+
+	# Top-right action buttons (Salvar + Mochila + Menu)
 	var top_right: HBoxContainer = HBoxContainer.new()
 	top_right.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	top_right.offset_left = -210
+	top_right.offset_left = -290
 	top_right.offset_top = 12
 	top_right.offset_right = -14
 	top_right.offset_bottom = 44
 	top_right.alignment = BoxContainer.ALIGNMENT_END
 	top_right.add_theme_constant_override("separation", 6)
 	hud_root.add_child(top_right)
+
+	var save_btn: Button = Button.new()
+	save_btn.text = "Salvar"
+	save_btn.pressed.connect(func() -> void: save_requested.emit())
+	top_right.add_child(save_btn)
 
 	var bag_btn: Button = Button.new()
 	bag_btn.text = "Mochila [Tab]"
@@ -220,7 +273,7 @@ func _build_hud() -> void:
 
 	# Optional F3 debug label
 	debug_label = Label.new()
-	debug_label.position = Vector2(14, 86)
+	debug_label.position = Vector2(14, 96)
 	debug_label.visible = false
 	debug_label.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
 	hud_root.add_child(debug_label)
@@ -229,10 +282,10 @@ func _build_hud() -> void:
 func _build_inventory_panel() -> void:
 	inventory_panel = PanelContainer.new()
 	inventory_panel.set_anchors_preset(Control.PRESET_CENTER)
-	inventory_panel.offset_left = -430
-	inventory_panel.offset_top = -215
-	inventory_panel.offset_right = 430
-	inventory_panel.offset_bottom = 215
+	inventory_panel.offset_left = -445
+	inventory_panel.offset_top = -235
+	inventory_panel.offset_right = 445
+	inventory_panel.offset_bottom = 235
 	inventory_panel.visible = false
 
 	var panel_style: StyleBoxFlat = StyleBoxFlat.new()
@@ -247,7 +300,7 @@ func _build_inventory_panel() -> void:
 	hbox.add_theme_constant_override("separation", 16)
 	inventory_panel.add_child(hbox)
 
-	# Left: 36-slot backpack grid (9x4)
+	# Left: 36-slot backpack grid (9x4) + 6 Attributes
 	var left_col: VBoxContainer = VBoxContainer.new()
 	left_col.add_theme_constant_override("separation", 8)
 	hbox.add_child(left_col)
@@ -276,6 +329,27 @@ func _build_inventory_panel() -> void:
 	inv_detail_label.add_theme_color_override("font_color", Color(0.80, 0.84, 0.92))
 	left_col.add_child(inv_detail_label)
 
+	var hsep: HSeparator = HSeparator.new()
+	left_col.add_child(hsep)
+
+	core_points_label = Label.new()
+	core_points_label.text = "Atributos (Pontos de Núcleo: 0)"
+	core_points_label.add_theme_font_size_override("font_size", 12)
+	core_points_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.25))
+	left_col.add_child(core_points_label)
+
+	var attr_row: HBoxContainer = HBoxContainer.new()
+	attr_row.add_theme_constant_override("separation", 6)
+	left_col.add_child(attr_row)
+	for attr_key in ["VIT", "VIG", "FOR", "DES", "INT", "ESP"]:
+		var k_str: String = attr_key
+		var abtn: Button = Button.new()
+		abtn.custom_minimum_size = Vector2(78, 28)
+		abtn.add_theme_font_size_override("font_size", 11)
+		abtn.pressed.connect(func() -> void: spend_attr_requested.emit(k_str))
+		attr_row.add_child(abtn)
+		attr_buttons[k_str] = abtn
+
 	var vsep: VSeparator = VSeparator.new()
 	hbox.add_child(vsep)
 
@@ -299,7 +373,7 @@ func _build_inventory_panel() -> void:
 
 	var scroll: ScrollContainer = ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.custom_minimum_size = Vector2(310, 300)
+	scroll.custom_minimum_size = Vector2(310, 320)
 	right_col.add_child(scroll)
 
 	craft_list = VBoxContainer.new()
@@ -333,6 +407,8 @@ func show_menu(msg: String = "") -> void:
 	inventory_panel.visible = false
 	_selected_inv_slot = -1
 	status_label.text = msg
+	if continue_btn != null:
+		continue_btn.visible = SaveManager.has_save()
 
 
 func show_hud() -> void:
@@ -341,6 +417,7 @@ func show_hud() -> void:
 	inventory_panel.visible = false
 	_selected_inv_slot = -1
 	_last_inv_revision = -1
+	_last_core_points = -1
 	status_label.text = ""
 
 
@@ -354,6 +431,7 @@ func toggle_inventory() -> void:
 	inventory_panel.visible = not inventory_panel.visible
 	_selected_inv_slot = -1
 	_last_inv_revision = -1
+	_last_core_points = -1
 
 
 func close_inventory() -> void:
@@ -372,7 +450,7 @@ func show_toast(msg: String) -> void:
 	toast_label.text = msg
 	toast_label.modulate.a = 1.0
 	toast_label.visible = true
-	_toast_timer = 2.0
+	_toast_timer = 2.2
 
 
 func _on_inventory_slot_clicked(idx: int) -> void:
@@ -393,6 +471,8 @@ func update_hud(
 	player: PlayerEntity,
 	data_loader: DataLoader,
 	chunk_mgr: ChunkManager,
+	day_night: DayNightCycle,
+	active_boss: EnemyEntity,
 	peer_count: int,
 	fps: int
 ) -> void:
@@ -404,6 +484,21 @@ func update_hud(
 	stamina_bar.value = player.stamina
 	energy_bar.max_value = player.max_energy
 	energy_bar.value = player.energy
+
+	if day_night != null:
+		clock_label.text = day_night.get_clock_string()
+
+	if active_boss != null and active_boss.hp > 0.0:
+		boss_panel.visible = true
+		var phase_tag: String = " [FASE 2]" if active_boss.phase == 2 else ""
+		var stagger_tag: String = " • ATORDOADO!" if active_boss.is_staggered() else ""
+		boss_name_label.text = "%s%s%s (%d/%d)" % [active_boss.name, phase_tag, stagger_tag, int(ceilf(active_boss.hp)), int(active_boss.max_hp)]
+		boss_hp_bar.max_value = active_boss.max_hp
+		boss_hp_bar.value = active_boss.hp
+		boss_poise_bar.max_value = active_boss.max_poise
+		boss_poise_bar.value = active_boss.poise
+	else:
+		boss_panel.visible = false
 
 	# Update 9-slot Hotbar
 	for i in range(slot_buttons.size()):
@@ -419,16 +514,18 @@ func update_hud(
 		btn.tooltip_text = _format_item_tooltip(item_id, cnt, data_loader)
 		btn.modulate = Color(0.55, 0.98, 1.0) if i == player.selected_slot else Color.WHITE
 
-	# Update Backpack + Crafting when open and dirty
+	# Update Backpack + Attributes + Crafting when open and dirty
 	if inventory_panel.visible:
 		var stations: Dictionary = CraftingSystem.get_nearby_stations(player.pos, chunk_mgr, data_loader)
 		var st_keys: Array = stations.keys()
 		st_keys.sort()
 		var st_sig: String = ",".join(st_keys)
-		if player.inventory.revision != _last_inv_revision or st_sig != _last_stations_key:
+		if player.inventory.revision != _last_inv_revision or st_sig != _last_stations_key or player.core_points != _last_core_points:
 			_last_inv_revision = player.inventory.revision
 			_last_stations_key = st_sig
+			_last_core_points = player.core_points
 			_refresh_inventory_grid(player, data_loader)
+			_refresh_attributes(player)
 			_refresh_crafting_list(player, chunk_mgr, data_loader, stations)
 
 	if debug_visible:
@@ -438,6 +535,16 @@ func update_hud(
 		debug_label.text = "FPS: %d | Tile: (%d, %d) | Chunk: %s | Peers: %d | iFrame: %.2f" % [
 			fps, tx, ty, str(cc), peer_count, player.iframe_timer
 		]
+
+
+func _refresh_attributes(player: PlayerEntity) -> void:
+	core_points_label.text = "Atributos (Pontos de Núcleo: %d)" % player.core_points
+	for k_val in attr_buttons.keys():
+		var k: String = str(k_val)
+		var btn: Button = attr_buttons[k] as Button
+		var val: int = int(player.attributes.get(k, 10))
+		btn.text = "%s %d +" % [k, val] if player.core_points > 0 else "%s %d" % [k, val]
+		btn.disabled = player.core_points <= 0
 
 
 func _refresh_inventory_grid(player: PlayerEntity, data_loader: DataLoader) -> void:
@@ -526,6 +633,8 @@ func _format_item_tooltip(item_id: String, count: int, data_loader: DataLoader) 
 		title += " • Poder %d" % int(it["tool_power"])
 	elif it.has("damage"):
 		title += " • Dano %d" % int(it["damage"])
+	elif it.has("heal"):
+		title += " • Cura +%d" % int(it["heal"])
 	return title
 
 

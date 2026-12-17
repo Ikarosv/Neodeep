@@ -17,14 +17,16 @@
    - **Hospedar Co-op:** abre servidor ENet na porta informada (padrão `7777`).
    - **Entrar Co-op:** conecta em um amigo via IP/Radmin/LAN.
 
-### Controles (Marco 1A)
+### Controles (Marco 1B)
 - `A` / `D` ou `←` / `→`: Mover (com **auto-step** automático em degraus de 1 bloco)
 - `Espaço` / `W`: Pular
 - `Shift`: **Dodge Roll** (consome Stamina e concede `0.20s` de i-frames com rastro ciano)
-- `Botão Esquerdo do Mouse`: Minerar bloco (respeita `tool_power` da picareta) ou usar item
+- `F` (ou `Botão Direito` com arma): **Parry** (anula dano corpo-a-corpo no timing e quebra Postura)
+- `Botão Esquerdo do Mouse`: Minerar bloco, atacar com arma ou usar poção/selo/núcleo
 - `Botão Direito do Mouse`: Colocar bloco, parede ou estação selecionada na hotbar
 - `1–9` ou `Scroll`: Trocar slot da hotbar
-- `Tab` / `E` / `I`: Abrir **Mochila (36 slots) + Painel de Crafting**
+- `Tab` / `E` / `I`: Abrir **Mochila (36 slots) + Crafting + Atributos (6 stats)**
+- `=` / `-`: Ajustar zoom da câmera (`1.0x` a `2.2x`, padrão `1.4x`)
 - `Q` / `Ctrl + Q`: Jogar 1 item / pilha inteira do slot selecionado no chão
 - `F3`: Alternar overlay de debug (FPS, posição, chunk, ping/peers)
 
@@ -54,10 +56,10 @@
 ### Marco 1 — Vertical Slice Viciante (Core Loop + 1º Boss)
 - [x] Inventário completo, drops físicos no chão e coleta magnética
 - [x] Bancada + Fornalha + Crafting data-driven (Tiers 0–2: Madeira, Cobre, Ferro)
-- [ ] Ciclo Dia/Noite completo e spawns de inimigos comuns (Slime Voltaico, Espectro de Caverna)
-- [ ] Combate completo com escala nos 6 atributos (`VIT, VIG, FOR, DES, INT, ESP`), Stagger e Parry
-- [ ] **Boss 01: Vigia da Raiz Férrea** (telegraphing, golpe atrasado, Fase 2, Núcleo de atributo permanente)
-- [ ] Save/Load persistente de mundos e personagens em `user://worlds/`
+- [x] Ciclo Dia/Noite completo e spawns de inimigos comuns (Slime Voltaico, Espectro de Caverna)
+- [x] Combate completo com escala nos 6 atributos (`VIT, VIG, FOR, DES, INT, ESP`), Stagger e Parry
+- [x] **Boss 01: Vigia da Raiz Férrea** (telegraphing, golpe atrasado, Fase 2, Núcleo de atributo permanente)
+- [x] Save/Load persistente de mundos e personagens em `user://worlds/`
 
 ### Marco 2 — Base Viva (*Fator Necesse*) & Biomas
 - [ ] Detecção de casa válida + NPCs moradores (Ferreiro, Mercador, Médica)

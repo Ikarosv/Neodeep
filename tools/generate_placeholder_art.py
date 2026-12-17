@@ -319,6 +319,38 @@ def generate_items(out_path: str) -> None:
     c.rect(ox + 5, oy + 2, 6, 4, outline)
     c.rect(ox + 6, oy + 3, 4, 2, green_b)
 
+    # (6,1) minor_hp_potion
+    ox, oy = 6 * 16, 16
+    c.rect(ox + 6, oy + 2, 4, 2, wood_b)
+    c.rect(ox + 4, oy + 5, 8, 8, outline)
+    c.rect(ox + 5, oy + 6, 6, 6, crimson)
+    c.rect(ox + 6, oy + 7, 2, 2, hex_rgba("#FF8A9B"))
+
+    # (7,1) energy_elixir
+    ox, oy = 7 * 16, 16
+    c.rect(ox + 6, oy + 2, 4, 2, iron_b)
+    c.rect(ox + 4, oy + 5, 8, 8, outline)
+    c.rect(ox + 5, oy + 6, 6, 6, neo_mid)
+    c.rect(ox + 6, oy + 7, 2, 2, neo_core)
+
+    # (0,2) ironroot_seal
+    ox, oy = 0, 32
+    c.rect(ox + 3, oy + 3, 10, 10, outline)
+    c.rect(ox + 4, oy + 4, 8, 8, wood_b)
+    c.rect(ox + 6, oy + 6, 4, 4, amber_b)
+    c.rect(ox + 7, oy + 7, 2, 2, hex_rgba("#FFE57F"))
+
+    # (1,2) ironroot_core
+    ox, oy = 16, 32
+    c.rect(ox + 3, oy + 3, 10, 10, outline)
+    c.rect(ox + 4, oy + 4, 8, 8, amber_b)
+    c.rect(ox + 5, oy + 5, 4, 4, hex_rgba("#FFE57F"))
+    c.rect(ox + 3, oy + 7, 2, 2, wood_d)
+    c.rect(ox + 11, oy + 7, 2, 2, wood_d)
+
+    # (2,2) ironroot_greatsword
+    _draw_diag_sword(c, 2, 2, iron_d, iron_b, outline, core=amber_b, wide=True)
+
     write_png(out_path, 128, 64, c.buf)
 
 

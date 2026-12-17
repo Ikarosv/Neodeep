@@ -1,6 +1,6 @@
 extends SceneTree
 
-## Headless test suite for Neodeep Marco 1A.
+## Headless test suite for Neodeep Marco 1B.
 ## Run: Godot_v4.8-stable_win64_console.exe --headless --path . --script res://tests/run_tests.gd
 
 var _failures: Array[String] = []
@@ -18,9 +18,14 @@ func _init() -> void:
 	_test_drops_physics_and_magnetic_pickup()
 	_test_crafting_stations_and_progression()
 	_test_mine_tool_power_and_drop_spawn()
+	_test_day_night_cycle_and_lighting()
+	_test_combat_scaling_stagger_and_parry()
+	_test_common_enemies_and_projectiles()
+	_test_boss_ironroot_warden_phases_and_core()
+	_test_save_and_load_roundtrip()
 
 	if _failures.is_empty():
-		print("ALL 10 TESTS PASSED")
+		print("ALL 15 TESTS PASSED")
 		quit(0)
 	else:
 		for f in _failures:
@@ -315,3 +320,143 @@ func _test_mine_tool_power_and_drop_spawn() -> void:
 	ns.stop_session()
 	ns.queue_free()
 	_assert(iron_blocked and copper_mined and placed_consumed, "NetSession enforces tool_power, spawns drops, and consumes placed blocks")
+
+
+func _test_day_night_cycle_and_lighting() -> void:
+	var dn: DayNightCycle = DayNightCycle.new()
+	dn.time_of_day = 12.0 / 24.0
+	var day_sky: Color = dn.get_sky_color()
+	var day_amb: Color = dn.get_ambient_sky_light()
+	var day_ok: bool = (not dn.is_night()) and day_amb.r > 0.8 and day_sky.b > 0.7
+
+	dn.time_of_day = 23.0 / 24.0
+	var night_amb: Color = dn.get_ambient_sky_light()
+	var night_ok: bool = dn.is_night() and night_amb.r < 0.35
+
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var cm: ChunkManager = ChunkManager.new(33, dl)
+	cm.update_ambient_sky(night_amb)
+	var ch: Chunk = cm.get_or_create_chunk(Vector2i(0, 0))
+	var surf_y: int = cm.world_gen.get_surface_y(2)
+	var sky_sample: Color = ch.get_light_color(2, clampi(surf_y - 2, 0, Chunk.SIZE - 1))
+	_assert(day_ok and night_ok and sky_sample.r < 0.45, "DayNightCycle transitions Day/Night and dims surface ambient light")
+
+
+func _test_combat_scaling_stagger_and_parry() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var p: PlayerEntity = PlayerEntity.new()
+	var blade: Dictionary = dl.get_item("neo_blade")
+
+	var base_hit: Dictionary = CombatSystem.calc_weapon_hit(blade, p, false, false)
+	p.attributes["FOR"] = 20
+	var scaled_hit: Dictionary = CombatSystem.calc_weapon_hit(blade, p, false, false)
+	var stagger_hit: Dictionary = CombatSystem.calc_weapon_hit(blade, p, true, false)
+
+	var parry_started: bool = p.trigger_parry()
+	var parry_res: Dictionary = CombatSystem.resolve_damage_to_player(p, 40.0, true)
+	p.iframe_timer = 0.0
+	var hit_res: Dictionary = CombatSystem.resolve_damage_to_player(p, 25.0, false)
+
+	_assert(
+		float(scaled_hit["damage"]) > float(base_hit["damage"]) and absf(float(stagger_hit["damage"]) - float(scaled_hit["damage"]) * 1.8) <= 0.15 and parry_started and str(parry_res["result"]) == "parry" and str(hit_res["result"]) == "hit" and p.hp < p.max_hp,
+		"CombatSystem scales 6 attributes, applies +80% Stagger crit, and resolves Parry/Damage"
+	)
+
+
+func _test_common_enemies_and_projectiles() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var cm: ChunkManager = ChunkManager.new(77, dl)
+	var stone_id: int = dl.get_block_id("stone")
+	for x in range(-4, 8):
+		for y in range(4, 12):
+			cm.set_block_at(x, y, 0, false)
+		cm.set_block_at(x, 10, stone_id, false)
+
+	var em: EnemyManager = EnemyManager.new()
+	var dm: DropManager = DropManager.new()
+	var dn: DayNightCycle = DayNightCycle.new()
+	var p: PlayerEntity = PlayerEntity.new()
+	p.pos = Vector2(16.0, 160.0 - PlayerEntity.HALF_H)
+	var players: Dictionary = {1: p}
+
+	var slime: EnemyEntity = em.spawn_enemy("slime_voltaic", Vector2(72.0, 160.0 - 11.0), 1, dl)
+	em.spawn_player_projectile(1, "spark_bolt", Vector2(32.0, 148.0), Vector2.RIGHT, 80.0, 10.0)
+	for _i in range(25):
+		em.step(1.0 / 60.0, cm, players, dm, dn, dl, true)
+
+	_assert((not em.enemies.has(slime.id)) and dm.drops.size() >= 1, "EnemyManager moves projectiles, defeats Slime Voltaico, and spawns drops")
+
+
+func _test_boss_ironroot_warden_phases_and_core() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var cm: ChunkManager = ChunkManager.new(101, dl)
+	var stone_id: int = dl.get_block_id("stone")
+	for x in range(-6, 14):
+		for y in range(2, 12):
+			cm.set_block_at(x, y, 0, false)
+		cm.set_block_at(x, 10, stone_id, false)
+
+	var em: EnemyManager = EnemyManager.new()
+	var dm: DropManager = DropManager.new()
+	var dn: DayNightCycle = DayNightCycle.new()
+	var p: PlayerEntity = PlayerEntity.new()
+	p.pos = Vector2(24.0, 160.0 - PlayerEntity.HALF_H)
+	var players: Dictionary = {1: p}
+
+	var boss: EnemyEntity = em.spawn_boss_ironroot(p.pos, 1, dl)
+	var spawned_ok: bool = boss != null and boss.is_boss and boss.max_hp >= 1800.0
+
+	# Poise break -> Stagger
+	var r1: Dictionary = boss.apply_hit(200.0, 125.0, Vector2.ZERO)
+	var staggered_ok: bool = bool(r1["staggered"]) and boss.is_staggered()
+
+	# Drop below 50% HP -> Phase 2
+	var r2: Dictionary = boss.apply_hit(800.0, 0.0, Vector2.ZERO)
+	var phase2_ok: bool = bool(r2["phase2"]) and boss.phase == 2
+
+	# Defeat -> Core points + drops
+	boss.apply_hit(2000.0, 0.0, Vector2.ZERO)
+	var evs: Array[String] = em.step(1.0 / 60.0, cm, players, dm, dn, dl, true)
+	var defeated_ok: bool = em.get_active_boss() == null and p.core_points == 2 and ("boss_ironroot_warden" in p.defeated_bosses) and dm.drops.size() >= 2 and not evs.is_empty()
+
+	_assert(spawned_ok and staggered_ok and phase2_ok and defeated_ok, "Boss 01 Vigia da Raiz Ferrea transitions Stagger -> Phase 2 -> Core reward")
+
+
+func _test_save_and_load_roundtrip() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var test_dir: String = "res://tmp_test_saves"
+	var ns: NetSession = NetSession.new()
+	root.add_child(ns)
+	ns.setup(dl)
+	ns.start_solo(777)
+	var lp: PlayerEntity = ns.get_local_player()
+	lp.attributes["FOR"] = 16
+	lp.core_points = 3
+	lp.inventory.add_item("iron_bar", 12, dl)
+	ns.day_night.time_of_day = 0.75
+	ns.chunk_mgr.set_block_at(3, -4, dl.get_block_id("torch"), true)
+
+	var saved: bool = SaveManager.save_game(ns, "test_slot", test_dir)
+	ns.stop_session()
+
+	var loaded: bool = SaveManager.load_game(ns, "test_slot", test_dir)
+	var lp2: PlayerEntity = ns.get_local_player()
+	var ok_data: bool = loaded and ns.world_seed == 777 and is_equal_approx(ns.day_night.time_of_day, 0.75) and lp2.attributes["FOR"] == 16 and lp2.core_points == 3 and lp2.inventory.count_item("iron_bar") == 12 and ns.chunk_mgr.get_block_at(3, -4) == dl.get_block_id("torch")
+
+	ns.stop_session()
+	ns.queue_free()
+
+	# Clean up temporary test folder
+	var abs_dir: String = ProjectSettings.globalize_path(test_dir)
+	var f_path: String = ProjectSettings.globalize_path(SaveManager.get_save_path("test_slot", test_dir))
+	if FileAccess.file_exists(f_path):
+		DirAccess.remove_absolute(f_path)
+	if DirAccess.dir_exists_absolute(abs_dir):
+		DirAccess.remove_absolute(abs_dir)
+
+	_assert(saved and ok_data, "SaveManager persists and restores world seed, time, block deltas, attributes, and inventory")

@@ -27,6 +27,10 @@ static func step_player(player: PlayerEntity, input: InputState, chunk_mgr: Chun
 	player.iframe_timer = maxf(0.0, player.iframe_timer - dt)
 	player.dodge_cooldown = maxf(0.0, player.dodge_cooldown - dt)
 	player.attack_anim_timer = maxf(0.0, player.attack_anim_timer - dt)
+	player.parry_window = maxf(0.0, player.parry_window - dt)
+	player.parry_cooldown = maxf(0.0, player.parry_cooldown - dt)
+	player.hurt_timer = maxf(0.0, player.hurt_timer - dt)
+	player.potion_cooldown = maxf(0.0, player.potion_cooldown - dt)
 	player.anim_time += dt
 	player.energy = minf(player.max_energy, player.energy + ENERGY_REGEN_PER_SEC * dt)
 
