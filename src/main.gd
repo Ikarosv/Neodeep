@@ -1,0 +1,183 @@
+extends Node
+
+## Neodeep bootstrap: wires DataLoader, NetSession, WorldRenderer, HudBuilder, and 60Hz loop.
+
+var data_loader: DataLoader
+var net_session: NetSession
+var world_renderer: WorldRenderer
+var hud: HudBuilder
+var camera: Camera2D
+var sky_layer: CanvasLayer
+var sky_rect: ColorRect
+
+var input_state: InputState = InputState.new()
+var _net_sync_accum: float = 0.0
+var _mine_cooldown: float = 0.0
+var _place_cooldown: float = 0.0
+
+
+func _ready() -> void:
+	data_loader = DataLoader.new()
+	data_loader.load_all()
+
+	# Sky backdrop behind world
+	sky_layer = CanvasLayer.new()
+	sky_layer.layer = -10
+	add_child(sky_layer)
+	sky_rect = ColorRect.new()
+	sky_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sky_rect.color = Color(0.369, 0.620, 0.902, 1.0) # #5E9EE6
+	sky_layer.add_child(sky_rect)
+
+	world_renderer = WorldRenderer.new()
+	world_renderer.name = "WorldRenderer"
+	add_child(world_renderer)
+	world_renderer.setup(data_loader)
+
+	camera = Camera2D.new()
+	camera.name = "MainCamera"
+	camera.zoom = Vector2(2.0, 2.0)
+	camera.position_smoothing_enabled = true
+	camera.position_smoothing_speed = 10.0
+	add_child(camera)
+
+	net_session = NetSession.new()
+	net_session.name = "NetSession"
+	add_child(net_session)
+	net_session.setup(data_loader)
+	net_session.session_started.connect(_on_session_started)
+	net_session.session_failed.connect(_on_session_failed)
+
+	hud = HudBuilder.new()
+	hud.name = "HudBuilder"
+	add_child(hud)
+	hud.setup()
+	hud.solo_requested.connect(func(s: int) -> void: net_session.start_solo(s))
+	hud.host_requested.connect(func(s: int, p: int) -> void: net_session.host_coop(s, p))
+	hud.join_requested.connect(func(ip: String, p: int) -> void: net_session.join_coop(ip, p))
+	hud.quit_to_menu_requested.connect(_on_quit_to_menu)
+	hud.slot_selected.connect(func(idx: int) -> void: input_state.hotbar_slot = idx)
+	hud.swap_slots_requested.connect(func(a: int, b: int) -> void: net_session.request_swap_slots(a, b))
+	hud.craft_requested.connect(func(rid: String) -> void: net_session.request_craft(rid))
+	net_session.feedback_message.connect(hud.show_toast)
+
+
+func _on_session_started(_is_host: bool, _seed_val: int) -> void:
+	hud.show_hud()
+	var lp: PlayerEntity = net_session.get_local_player()
+	if lp != null and net_session.chunk_mgr != null:
+		net_session.chunk_mgr.ensure_chunks_around(lp.pos, 2)
+		camera.position = lp.pos
+
+
+func _on_session_failed(reason: String) -> void:
+	world_renderer.clear_world()
+	hud.show_menu(reason)
+
+
+func _on_quit_to_menu() -> void:
+	net_session.stop_session()
+	world_renderer.clear_world()
+	hud.show_menu()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey:
+		var kev: InputEventKey = event as InputEventKey
+		if kev.pressed and not kev.echo:
+			if kev.keycode == KEY_F3:
+				hud.toggle_debug()
+			elif kev.keycode == KEY_TAB or kev.keycode == KEY_E or kev.keycode == KEY_I:
+				if net_session.is_active:
+					hud.toggle_inventory()
+			elif kev.keycode == KEY_ESCAPE:
+				if hud.is_inventory_open():
+					hud.close_inventory()
+			elif kev.keycode == KEY_Q:
+				if net_session.is_active and not hud.is_inventory_open():
+					var lp: PlayerEntity = net_session.get_local_player()
+					if lp != null:
+						net_session.request_drop_slot(lp.selected_slot, kev.ctrl_pressed)
+			elif kev.keycode >= KEY_1 and kev.keycode <= KEY_9:
+				input_state.hotbar_slot = kev.keycode - KEY_1
+			elif kev.keycode == KEY_SPACE or kev.keycode == KEY_W or kev.keycode == KEY_UP:
+				input_state.jump_pressed = true
+			elif kev.keycode == KEY_SHIFT:
+				input_state.dodge_pressed = true
+	elif event is InputEventMouseButton:
+		var mev: InputEventMouseButton = event as InputEventMouseButton
+		var lp: PlayerEntity = net_session.get_local_player()
+		if mev.pressed and lp != null and not hud.is_inventory_open():
+			if mev.button_index == MOUSE_BUTTON_WHEEL_UP:
+				input_state.hotbar_slot = posmod(lp.selected_slot - 1, Inventory.HOTBAR_SIZE)
+			elif mev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				input_state.hotbar_slot = posmod(lp.selected_slot + 1, Inventory.HOTBAR_SIZE)
+
+
+func _physics_process(dt: float) -> void:
+	if not net_session.is_active or net_session.chunk_mgr == null:
+		return
+
+	var lp: PlayerEntity = net_session.get_local_player()
+	if lp == null:
+		return
+
+	var inv_open: bool = hud.is_inventory_open()
+
+	# Sample continuous inputs into abstract InputState
+	var mx: float = 0.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		mx -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		mx += 1.0
+	input_state.move_x = mx
+	input_state.primary_held = (not inv_open) and Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+	input_state.secondary_held = (not inv_open) and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+	input_state.aim_world = world_renderer.get_global_mouse_position()
+
+	# Keep chunks loaded around all players
+	for p_val in net_session.players.values():
+		var pl: PlayerEntity = p_val as PlayerEntity
+		net_session.chunk_mgr.ensure_chunks_around(pl.pos, 2)
+
+	GridPhysics.step_player(lp, input_state, net_session.chunk_mgr, dt)
+	input_state.reset_edges()
+
+	net_session.step_drops(dt)
+	camera.position = lp.pos
+
+	# Smooth underground sky tint by player depth
+	var depth_t: float = clampf((lp.pos.y / 16.0 - 10.0) / 50.0, 0.0, 1.0)
+	sky_rect.color = Color(0.369, 0.620, 0.902).lerp(Color(0.04, 0.035, 0.08), depth_t)
+
+	# Tile interaction cursor
+	var cursor_tile: Vector2i = Vector2i(floori(input_state.aim_world.x / 16.0), floori(input_state.aim_world.y / 16.0))
+	var tile_center: Vector2 = Vector2((float(cursor_tile.x) + 0.5) * 16.0, (float(cursor_tile.y) + 0.5) * 16.0)
+	var cursor_valid: bool = (not inv_open) and lp.pos.distance_to(tile_center) <= NetSession.MAX_REACH_TILES * 16.0
+	var cursor_can_mine: bool = true
+	if cursor_valid:
+		var bid_under: int = net_session.chunk_mgr.get_block_at(cursor_tile.x, cursor_tile.y)
+		if bid_under > 0:
+			var bdef: Dictionary = data_loader.get_block(bid_under)
+			cursor_can_mine = lp.get_selected_tool_power(data_loader) >= int(bdef.get("hardness", 1))
+
+	_mine_cooldown = maxf(0.0, _mine_cooldown - dt)
+	_place_cooldown = maxf(0.0, _place_cooldown - dt)
+	if input_state.primary_held and _mine_cooldown <= 0.0:
+		lp.trigger_attack_anim()
+		if cursor_valid:
+			net_session.request_mine_tile(cursor_tile.x, cursor_tile.y)
+		_mine_cooldown = 0.14
+	elif cursor_valid and input_state.secondary_held and _place_cooldown <= 0.0:
+		net_session.request_place_tile(cursor_tile.x, cursor_tile.y, lp.selected_slot)
+		_place_cooldown = 0.14
+
+	# Network sync at 20 Hz
+	_net_sync_accum += dt
+	if _net_sync_accum >= 0.05:
+		_net_sync_accum = 0.0
+		net_session.send_local_player_snapshot()
+
+	var drops_dict: Dictionary = net_session.drop_mgr.drops if net_session.drop_mgr != null else {}
+	world_renderer.sync_world(net_session.chunk_mgr, net_session.players, drops_dict, camera.position, cursor_tile, cursor_valid, cursor_can_mine)
+	hud.update_hud(lp, data_loader, net_session.chunk_mgr, net_session.players.size(), Engine.get_frames_per_second())

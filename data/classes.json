@@ -1,0 +1,13 @@
+{
+  "classes": [
+    { "id": "guerreiro", "name": "Guerreiro", "primary_stats": ["FOR", "VIT", "VIG"], "signature": "Stagger & Parry com Escudo" },
+    { "id": "atirador", "name": "Atirador", "primary_stats": ["DES", "VIG"], "signature": "Tiro Focado & Munições Elementais" },
+    { "id": "mago", "name": "Mago", "primary_stats": ["INT", "VIG"], "signature": "Sobrecarga de Energia Arcana" },
+    { "id": "curandeiro", "name": "Curandeiro", "primary_stats": ["ESP", "VIT", "INT"], "signature": "Santuário de Luz & Escudos" },
+    { "id": "summoner", "name": "Summoner", "primary_stats": ["ESP", "INT", "DES"], "signature": "Lacaios & Marca de Vínculo via Chicote" },
+    { "id": "bardo", "name": "Bardo", "primary_stats": ["ESP", "DES"], "signature": "Cadência Perfeita & Auras Musicais" },
+    { "id": "ladino", "name": "Ladino", "primary_stats": ["DES", "VIG"], "signature": "Stealth Strike, Perfect Dodge & Sangramento" },
+    { "id": "engenheiro", "name": "Engenheiro", "primary_stats": ["INT", "ESP", "DES"], "signature": "Torretas, Drones & Relés Voltaicos" },
+    { "id": "alquimista", "name": "Alquimista", "primary_stats": ["INT", "VIT", "DES"], "signature": "Frascos Elementais & Reações Químicas" }
+  ]
+}

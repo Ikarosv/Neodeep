@@ -1,0 +1,6 @@
+.godot/
+*.tmp
+exports/
+user_worlds/
+__pycache__/
+*.pyc

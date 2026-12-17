@@ -1,0 +1,40 @@
+{
+  "biomes": [
+    {
+      "id": "surface_forest",
+      "name": "Superfície Floresta",
+      "depth_min_tiles": -200,
+      "depth_max_tiles": 22,
+      "sky_color": "#5E9EE6",
+      "primary_block": "grass",
+      "sub_block": "dirt"
+    },
+    {
+      "id": "rocky_underground",
+      "name": "Subsolo Rochoso",
+      "depth_min_tiles": 22,
+      "depth_max_tiles": 85,
+      "sky_color": "#1E2230",
+      "primary_block": "stone",
+      "sub_block": "dirt"
+    },
+    {
+      "id": "neocrystal_caverns",
+      "name": "Cavernas de Neo-Cristal",
+      "depth_min_tiles": 85,
+      "depth_max_tiles": 180,
+      "sky_color": "#101626",
+      "primary_block": "stone",
+      "sub_block": "neo_crystal"
+    },
+    {
+      "id": "deep_abyss",
+      "name": "Abismo Profundo",
+      "depth_min_tiles": 180,
+      "depth_max_tiles": 9999,
+      "sky_color": "#0A0914",
+      "primary_block": "deepstone",
+      "sub_block": "neo_crystal"
+    }
+  ]
+}

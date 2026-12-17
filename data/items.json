@@ -1,0 +1,305 @@
+{
+  "items": [
+    {
+      "id": "wood_pickaxe",
+      "name": "Picareta de Carvalho",
+      "kind": "tool",
+      "tool_power": 2,
+      "archetype_hint": "ferramenta",
+      "scaling": { "FOR": "D" },
+      "tier": 0,
+      "max_stack": 1,
+      "icon_coords": [0, 0],
+      "place_block": null
+    },
+    {
+      "id": "copper_pickaxe",
+      "name": "Picareta de Cobre",
+      "kind": "tool",
+      "tool_power": 3,
+      "archetype_hint": "ferramenta",
+      "scaling": { "FOR": "D" },
+      "tier": 1,
+      "max_stack": 1,
+      "icon_coords": [1, 0],
+      "place_block": null
+    },
+    {
+      "id": "iron_pickaxe",
+      "name": "Picareta de Ferro",
+      "kind": "tool",
+      "tool_power": 4,
+      "archetype_hint": "ferramenta",
+      "scaling": { "FOR": "C" },
+      "tier": 2,
+      "max_stack": 1,
+      "icon_coords": [2, 0],
+      "place_block": null
+    },
+    {
+      "id": "wood_sword",
+      "name": "Espada de Carvalho",
+      "kind": "weapon",
+      "damage": 10,
+      "stagger": 9,
+      "archetype_hint": "guerreiro",
+      "scaling": { "FOR": "D" },
+      "tier": 0,
+      "max_stack": 1,
+      "icon_coords": [3, 0],
+      "place_block": null
+    },
+    {
+      "id": "copper_sword",
+      "name": "Espada de Cobre",
+      "kind": "weapon",
+      "damage": 14,
+      "stagger": 12,
+      "archetype_hint": "guerreiro",
+      "scaling": { "FOR": "C" },
+      "tier": 1,
+      "max_stack": 1,
+      "icon_coords": [4, 0],
+      "place_block": null
+    },
+    {
+      "id": "iron_greatsword",
+      "name": "Montante de Ferro",
+      "kind": "weapon",
+      "damage": 24,
+      "stagger": 26,
+      "archetype_hint": "guerreiro",
+      "scaling": { "FOR": "B" },
+      "tier": 2,
+      "max_stack": 1,
+      "icon_coords": [5, 0],
+      "place_block": null
+    },
+    {
+      "id": "copper_bow",
+      "name": "Arco de Cobre",
+      "kind": "weapon",
+      "damage": 18,
+      "stagger": 10,
+      "archetype_hint": "atirador",
+      "scaling": { "DES": "B" },
+      "tier": 1,
+      "max_stack": 1,
+      "icon_coords": [6, 0],
+      "place_block": null
+    },
+    {
+      "id": "neo_blade",
+      "name": "Lâmina Neo-Férrea",
+      "kind": "weapon",
+      "damage": 18,
+      "stagger": 16,
+      "archetype_hint": "guerreiro",
+      "scaling": { "FOR": "B" },
+      "tier": 1,
+      "max_stack": 1,
+      "icon_coords": [7, 0],
+      "place_block": null
+    },
+    {
+      "id": "copper_bar",
+      "name": "Barra de Cobre",
+      "kind": "material",
+      "tier": 1,
+      "max_stack": 99,
+      "icon_coords": [0, 1],
+      "place_block": null
+    },
+    {
+      "id": "iron_bar",
+      "name": "Barra de Ferro",
+      "kind": "material",
+      "tier": 2,
+      "max_stack": 99,
+      "icon_coords": [1, 1],
+      "place_block": null
+    },
+    {
+      "id": "hunter_bow",
+      "name": "Arco de Caça",
+      "kind": "weapon",
+      "damage": 14,
+      "stagger": 8,
+      "archetype_hint": "atirador",
+      "scaling": { "DES": "C" },
+      "tier": 0,
+      "max_stack": 1,
+      "icon_coords": [2, 1],
+      "place_block": null
+    },
+    {
+      "id": "spark_staff",
+      "name": "Cajado de Neo-Cristal",
+      "kind": "weapon",
+      "damage": 20,
+      "energy_cost": 10,
+      "stagger": 10,
+      "archetype_hint": "mago",
+      "scaling": { "INT": "B" },
+      "tier": 1,
+      "max_stack": 1,
+      "icon_coords": [3, 1],
+      "place_block": null
+    },
+    {
+      "id": "shadow_dagger",
+      "name": "Kunai Sombria",
+      "kind": "weapon",
+      "damage": 15,
+      "bleed_buildup": 18,
+      "stagger": 6,
+      "archetype_hint": "ladino",
+      "scaling": { "DES": "B", "VIG": "D" },
+      "tier": 1,
+      "max_stack": 1,
+      "icon_coords": [4, 1],
+      "place_block": null
+    },
+    {
+      "id": "healing_chime",
+      "name": "Sino de Âmbar Vivo",
+      "kind": "weapon",
+      "heal": 22,
+      "energy_cost": 14,
+      "archetype_hint": "curandeiro",
+      "scaling": { "ESP": "B" },
+      "tier": 1,
+      "max_stack": 1,
+      "icon_coords": [5, 1],
+      "place_block": null
+    },
+    {
+      "id": "torch",
+      "name": "Tocha Âmbar",
+      "kind": "block",
+      "tier": 0,
+      "max_stack": 99,
+      "place_block": "torch"
+    },
+    {
+      "id": "wood_planks",
+      "name": "Tábuas de Madeira",
+      "kind": "block",
+      "tier": 0,
+      "max_stack": 99,
+      "place_block": "wood_planks"
+    },
+    {
+      "id": "stone_brick",
+      "name": "Tijolo de Rocha",
+      "kind": "block",
+      "tier": 1,
+      "max_stack": 99,
+      "place_block": "stone_brick"
+    },
+    {
+      "id": "dirt",
+      "name": "Terra",
+      "kind": "block",
+      "tier": 0,
+      "max_stack": 99,
+      "place_block": "dirt"
+    },
+    {
+      "id": "stone",
+      "name": "Rocha",
+      "kind": "block",
+      "tier": 0,
+      "max_stack": 99,
+      "place_block": "stone"
+    },
+    {
+      "id": "neo_crystal",
+      "name": "Neo-Cristal",
+      "kind": "block",
+      "tier": 2,
+      "max_stack": 99,
+      "place_block": "neo_crystal"
+    },
+    {
+      "id": "copper_ore",
+      "name": "Minério de Cobre",
+      "kind": "material",
+      "tier": 1,
+      "max_stack": 99,
+      "place_block": "copper_ore"
+    },
+    {
+      "id": "iron_ore",
+      "name": "Minério de Ferro",
+      "kind": "material",
+      "tier": 1,
+      "max_stack": 99,
+      "place_block": "iron_ore"
+    },
+    {
+      "id": "deepstone",
+      "name": "Rocha Profunda",
+      "kind": "block",
+      "tier": 2,
+      "max_stack": 99,
+      "place_block": "deepstone"
+    },
+    {
+      "id": "dirt_wall",
+      "name": "Parede de Terra",
+      "kind": "wall",
+      "tier": 0,
+      "max_stack": 99,
+      "place_block": "dirt_wall"
+    },
+    {
+      "id": "stone_wall",
+      "name": "Parede de Rocha",
+      "kind": "wall",
+      "tier": 0,
+      "max_stack": 99,
+      "place_block": "stone_wall"
+    },
+    {
+      "id": "wood_wall",
+      "name": "Parede de Madeira",
+      "kind": "wall",
+      "tier": 0,
+      "max_stack": 99,
+      "place_block": "wood_wall"
+    },
+    {
+      "id": "workbench",
+      "name": "Bancada de Madeira",
+      "kind": "station",
+      "tier": 0,
+      "max_stack": 10,
+      "place_block": "workbench"
+    },
+    {
+      "id": "furnace",
+      "name": "Fornalha de Pedra",
+      "kind": "station",
+      "tier": 0,
+      "max_stack": 10,
+      "place_block": "furnace"
+    },
+    {
+      "id": "anvil",
+      "name": "Bigorna de Ferro",
+      "kind": "station",
+      "tier": 1,
+      "max_stack": 10,
+      "place_block": "anvil"
+    },
+    {
+      "id": "neo_table",
+      "name": "Mesa de Neo-Energia",
+      "kind": "station",
+      "tier": 2,
+      "max_stack": 10,
+      "place_block": "neo_table"
+    }
+  ]
+}

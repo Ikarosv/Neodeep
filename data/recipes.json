@@ -1,0 +1,216 @@
+{
+  "recipes": [
+    {
+      "id": "craft_workbench",
+      "output": "workbench",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 6 }
+      ]
+    },
+    {
+      "id": "craft_torch",
+      "output": "torch",
+      "amount": 4,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 1 }
+      ]
+    },
+    {
+      "id": "craft_wood_sword",
+      "output": "wood_sword",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 6 }
+      ]
+    },
+    {
+      "id": "craft_furnace",
+      "output": "furnace",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "stone", "amount": 12 },
+        { "item": "wood_planks", "amount": 4 },
+        { "item": "torch", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_wood_wall",
+      "output": "wood_wall",
+      "amount": 4,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 1 }
+      ]
+    },
+    {
+      "id": "craft_dirt_wall",
+      "output": "dirt_wall",
+      "amount": 4,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "dirt", "amount": 1 }
+      ]
+    },
+    {
+      "id": "craft_stone_wall",
+      "output": "stone_wall",
+      "amount": 4,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "stone", "amount": 1 }
+      ]
+    },
+    {
+      "id": "craft_hunter_bow",
+      "output": "hunter_bow",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 8 }
+      ]
+    },
+    {
+      "id": "craft_copper_pickaxe",
+      "output": "copper_pickaxe",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "copper_bar", "amount": 6 },
+        { "item": "wood_planks", "amount": 3 }
+      ]
+    },
+    {
+      "id": "craft_copper_sword",
+      "output": "copper_sword",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "copper_bar", "amount": 6 },
+        { "item": "wood_planks", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_copper_bow",
+      "output": "copper_bow",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "copper_bar", "amount": 6 },
+        { "item": "wood_planks", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_anvil",
+      "output": "anvil",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 5 }
+      ]
+    },
+    {
+      "id": "smelt_copper_bar",
+      "output": "copper_bar",
+      "amount": 1,
+      "station": "furnace",
+      "ingredients": [
+        { "item": "copper_ore", "amount": 3 }
+      ]
+    },
+    {
+      "id": "smelt_iron_bar",
+      "output": "iron_bar",
+      "amount": 1,
+      "station": "furnace",
+      "ingredients": [
+        { "item": "iron_ore", "amount": 3 }
+      ]
+    },
+    {
+      "id": "craft_stone_brick",
+      "output": "stone_brick",
+      "amount": 2,
+      "station": "furnace",
+      "ingredients": [
+        { "item": "stone", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_iron_pickaxe",
+      "output": "iron_pickaxe",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 8 },
+        { "item": "wood_planks", "amount": 3 }
+      ]
+    },
+    {
+      "id": "craft_neo_blade",
+      "output": "neo_blade",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 6 },
+        { "item": "neo_crystal", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_iron_greatsword",
+      "output": "iron_greatsword",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 12 },
+        { "item": "wood_planks", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_shadow_dagger",
+      "output": "shadow_dagger",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 5 },
+        { "item": "copper_bar", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_neo_table",
+      "output": "neo_table",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 6 },
+        { "item": "neo_crystal", "amount": 6 },
+        { "item": "wood_planks", "amount": 6 }
+      ]
+    },
+    {
+      "id": "craft_spark_staff",
+      "output": "spark_staff",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 4 },
+        { "item": "neo_crystal", "amount": 6 },
+        { "item": "copper_bar", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_healing_chime",
+      "output": "healing_chime",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "copper_bar", "amount": 4 },
+        { "item": "neo_crystal", "amount": 4 }
+      ]
+    }
+  ]
+}

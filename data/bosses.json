@@ -1,0 +1,44 @@
+{
+  "bosses": [
+    {
+      "id": "boss_ironroot_warden",
+      "name": "Vigia da Raiz Férrea",
+      "tier": 1,
+      "biome": "surface_forest",
+      "hp": 1800,
+      "poise": 120,
+      "core_points": 2,
+      "phase2_hp_ratio": 0.5
+    },
+    {
+      "id": "boss_voltaic_golem",
+      "name": "Golem do Veio Voltaico",
+      "tier": 2,
+      "biome": "neocrystal_caverns",
+      "hp": 4200,
+      "poise": 200,
+      "core_points": 2,
+      "phase2_hp_ratio": 0.5
+    },
+    {
+      "id": "boss_abyssal_echo_lady",
+      "name": "Dama dos Ecos Abissais",
+      "tier": 3,
+      "biome": "deep_abyss",
+      "hp": 7500,
+      "poise": 160,
+      "core_points": 3,
+      "phase2_hp_ratio": 0.5
+    },
+    {
+      "id": "boss_neo_sovereign",
+      "name": "Soberano do Núcleo Neo",
+      "tier": 4,
+      "biome": "deep_abyss",
+      "hp": 14000,
+      "poise": 280,
+      "core_points": 4,
+      "phase2_hp_ratio": 0.5
+    }
+  ]
+}
