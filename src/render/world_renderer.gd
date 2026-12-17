@@ -247,16 +247,14 @@ class _EntityOverlayNode extends Node2D:
 				elif pl.walk_anim_time > 0.0:
 					frame = 1 if int(pl.walk_anim_time * 8.0) % 2 == 0 else 2
 
-				var dest_w: float = 32.0 * float(pl.facing)
-				var dest_x: float = pl.pos.x - (16.0 * float(pl.facing))
-				var dest_y: float = (pl.pos.y + PlayerEntity.HALF_H) - 46.0
-				var dest_rect: Rect2 = Rect2(dest_x, dest_y, dest_w, 48.0)
 				var src_rect: Rect2 = Rect2(float(frame * 16), 0.0, 16.0, 24.0)
 
 				if player_tex != null:
-					draw_texture_rect_region(player_tex, dest_rect, src_rect, tint)
+					draw_set_transform(Vector2(pl.pos.x, pl.pos.y + PlayerEntity.HALF_H), 0.0, Vector2(float(pl.facing), 1.0))
+					draw_texture_rect_region(player_tex, Rect2(-16.0, -46.0, 32.0, 48.0), src_rect, tint)
+					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				else:
-					draw_rect(Rect2(pl.pos.x - 6.0, pl.pos.y - 11.0, 12.0, 22.0), tint)
+					draw_rect(Rect2(pl.pos.x - PlayerEntity.HALF_W, pl.pos.y - PlayerEntity.HALF_H, PlayerEntity.WIDTH, PlayerEntity.HEIGHT), tint)
 
 
 	func _draw_viajante(pl: PlayerEntity, tint: Color) -> void:
@@ -297,19 +295,19 @@ class _EntityOverlayNode extends Node2D:
 		if frames.is_empty():
 			return
 		var f: Dictionary = frames[clampi(frame_idx, 0, frames.size() - 1)]
-		var fw: float = float(f.get("w", 32))
-		var fh: float = float(f.get("h", 24))
+		var fw: float = float(f.get("w", 64))
+		var fh: float = float(f.get("h", 48))
 		var spr_scale: float = float(viajante_meta.get("scale", 1.0))
-		var anchor: Dictionary = viajante_meta.get("anchor", {"x": 10.0, "y": 23.0})
-		var ax: float = float(anchor.get("x", 10.0)) * spr_scale
-		var ay: float = float(anchor.get("y", 23.0)) * spr_scale
+		var anchor: Dictionary = viajante_meta.get("anchor", {"x": 20.0, "y": 46.0})
+		var ax: float = float(anchor.get("x", 20.0)) * spr_scale
+		var ay: float = float(anchor.get("y", 46.0)) * spr_scale
 
-		var dest_w: float = fw * spr_scale * float(pl.facing)
-		var dest_x: float = pl.pos.x - ax * float(pl.facing)
-		var dest_y: float = (pl.pos.y + PlayerEntity.HALF_H) - ay
-		var dest_rect: Rect2 = Rect2(dest_x, dest_y, dest_w, fh * spr_scale)
+		var draw_w: float = fw * spr_scale
+		var draw_h: float = fh * spr_scale
 		var src_rect: Rect2 = Rect2(float(f.get("x", 0)), float(f.get("y", 0)), fw, fh)
-		draw_texture_rect_region(viajante_tex, dest_rect, src_rect, tint)
+		draw_set_transform(Vector2(pl.pos.x, pl.pos.y + PlayerEntity.HALF_H), 0.0, Vector2(float(pl.facing), 1.0))
+		draw_texture_rect_region(viajante_tex, Rect2(-ax, -ay, draw_w, draw_h), src_rect, tint)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 	func _get_drop_glow(item_id: String) -> Color:
 		if item_id == "neo_crystal" or item_id == "neo_table":

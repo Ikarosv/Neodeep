@@ -73,10 +73,11 @@ func _test_art_loader() -> void:
 		vj_file.close()
 		if typeof(parsed) == TYPE_DICTIONARY and str(parsed.get("character", "")) == "viajante":
 			var anims: Dictionary = parsed.get("animations", {})
-			vj_meta_ok = float(parsed.get("scale", 0.0)) >= 1.0 and anims.has("idle") and anims.has("move") and anims.has("jump") and anims.has("dodge") and anims.has("attack")
+			var base_w: int = int(parsed.get("baseSize", {}).get("w", 0))
+			vj_meta_ok = is_equal_approx(float(parsed.get("scale", 0.0)), 1.0) and base_w == 64 and anims.has("idle") and anims.has("move") and anims.has("jump") and anims.has("dodge") and anims.has("attack")
 	_assert(
-		ts != null and ts.get_width() == 128 and ts.get_height() == 64 and pl != null and pl.get_width() == 64 and pl.get_height() == 24 and it != null and it.get_width() == 128 and it.get_height() == 64 and vj != null and vj.get_width() == 192 and vj.get_height() == 96 and vj_meta_ok,
-		"ArtLoader loads tileset.png, player.png, items.png, and Viajante spritesheet (192x96 + JSON)"
+		ts != null and ts.get_width() == 128 and ts.get_height() == 64 and pl != null and pl.get_width() == 64 and pl.get_height() == 24 and it != null and it.get_width() == 128 and it.get_height() == 64 and vj != null and vj.get_width() == 384 and vj.get_height() == 192 and vj_meta_ok,
+		"ArtLoader loads tileset.png, player.png, items.png, and Viajante native spritesheet (384x192 + JSON)"
 	)
 
 
