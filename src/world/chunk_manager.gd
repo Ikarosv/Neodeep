@@ -8,6 +8,7 @@ const TILE_SIZE: int = 16
 var data_loader: DataLoader
 var world_gen: WorldGenerator
 var light_engine: LightEngine
+var flat_world: bool = false
 
 var chunks: Dictionary = {} # Vector2i -> Chunk
 var modified_blocks: Dictionary = {} # Vector2i (world tile) -> int block_id
@@ -15,9 +16,10 @@ var modified_walls: Dictionary = {} # Vector2i (world tile) -> int wall_id
 var current_ambient_sky: Color = Color(0.95, 0.97, 1.0, 1.0)
 
 
-func _init(p_seed: int, p_data: DataLoader) -> void:
+func _init(p_seed: int, p_data: DataLoader, p_flat: bool = false) -> void:
 	data_loader = p_data
-	world_gen = WorldGenerator.new(p_seed, p_data)
+	flat_world = p_flat
+	world_gen = WorldGenerator.new(p_seed, p_data, p_flat)
 	light_engine = LightEngine.new(p_data)
 
 
@@ -74,6 +76,14 @@ func get_wall_at(wx: int, wy: int) -> int:
 
 func is_solid_at(wx: int, wy: int) -> bool:
 	return data_loader.is_block_solid(get_block_at(wx, wy))
+
+
+func is_platform_at(wx: int, wy: int) -> bool:
+	return data_loader.is_block_platform(get_block_at(wx, wy))
+
+
+func is_ladder_at(wx: int, wy: int) -> bool:
+	return data_loader.is_block_ladder(get_block_at(wx, wy))
 
 
 func set_block_at(wx: int, wy: int, block_id: int, record_delta: bool = true) -> void:

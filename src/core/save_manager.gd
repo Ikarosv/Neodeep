@@ -43,14 +43,17 @@ static func save_game(net_session: NetSession, world_name: String = "world_1", b
 			"core_points": pl.core_points,
 			"selected_slot": pl.selected_slot,
 			"defeated_bosses": pl.defeated_bosses.duplicate(),
+			"equipment": pl.equipment.duplicate(true),
 			"inventory": pl.inventory.to_array()
 		})
 
 	var payload: Dictionary = {
 		"version": 1,
 		"seed": net_session.world_seed,
+		"flat_world": net_session.chunk_mgr.flat_world,
 		"time_of_day": net_session.day_night.time_of_day if net_session.day_night != null else 0.333,
 		"deltas": net_session.chunk_mgr.serialize_deltas(),
+		"base": net_session.base_mgr.to_save_dict() if net_session.base_mgr != null else {},
 		"players": players_arr
 	}
 
@@ -81,7 +84,8 @@ static func load_game(net_session: NetSession, world_name: String = "world_1", b
 		return false
 	var payload: Dictionary = parsed
 	var seed_val: int = int(payload.get("seed", 2026))
-	net_session.start_solo(seed_val)
+	var flat_val: bool = bool(payload.get("flat_world", false))
+	net_session.start_solo(seed_val, flat_val)
 
 	if net_session.day_night != null:
 		net_session.day_night.time_of_day = float(payload.get("time_of_day", 0.333))
@@ -90,6 +94,10 @@ static func load_game(net_session: NetSession, world_name: String = "world_1", b
 	var deltas: Variant = payload.get("deltas", {})
 	if typeof(deltas) == TYPE_DICTIONARY:
 		net_session.chunk_mgr.apply_deltas(deltas)
+
+	var base_data: Variant = payload.get("base", {})
+	if net_session.base_mgr != null and typeof(base_data) == TYPE_DICTIONARY:
+		net_session.base_mgr.from_save_dict(base_data)
 
 	var players_arr: Variant = payload.get("players", [])
 	if typeof(players_arr) == TYPE_ARRAY and not (players_arr as Array).is_empty():
@@ -103,7 +111,11 @@ static func load_game(net_session: NetSession, world_name: String = "world_1", b
 				for k in attrs.keys():
 					lp.attributes[str(k)] = int(attrs[k])
 			lp.core_points = int(p_data.get("core_points", 0))
-			lp.recalc_stats()
+			var eq_d: Variant = p_data.get("equipment", {})
+			if typeof(eq_d) == TYPE_DICTIONARY:
+				for k in ["head", "body", "legs", "acc_1", "acc_2", "acc_3", "acc_4", "acc_5"]:
+					lp.equipment[k] = str((eq_d as Dictionary).get(k, ""))
+			lp.recalc_stats(net_session.data_loader)
 			lp.hp = clampf(float(p_data.get("hp", lp.max_hp)), 1.0, lp.max_hp)
 			lp.stamina = clampf(float(p_data.get("stamina", lp.max_stamina)), 0.0, lp.max_stamina)
 			lp.energy = clampf(float(p_data.get("energy", lp.max_energy)), 0.0, lp.max_energy)

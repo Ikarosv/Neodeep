@@ -243,6 +243,106 @@
       "light_radius": 6,
       "atlas_coords": [2, 2],
       "drop_item": "neo_table"
+    },
+    {
+      "id": 20,
+      "code": "wood_chest",
+      "name": "Baú de Madeira",
+      "solid": false,
+      "is_wall": false,
+      "hardness": 1,
+      "storage": true,
+      "light_color": null,
+      "light_radius": 0,
+      "atlas_coords": [3, 2],
+      "drop_item": "wood_chest"
+    },
+    {
+      "id": 21,
+      "code": "neo_relay",
+      "name": "Relé de Neo-Energia",
+      "solid": false,
+      "is_wall": false,
+      "hardness": 2,
+      "relay": true,
+      "light_color": [0.0, 0.92, 1.0],
+      "light_radius": 10,
+      "atlas_coords": [4, 2],
+      "drop_item": "neo_relay"
+    },
+    {
+      "id": 22,
+      "code": "crystal_stone",
+      "name": "Rocha Cristalina",
+      "solid": true,
+      "is_wall": false,
+      "hardness": 3,
+      "light_color": [0.0, 0.55, 0.78],
+      "light_radius": 4,
+      "atlas_coords": [5, 2],
+      "drop_item": "crystal_stone"
+    },
+    {
+      "id": 23,
+      "code": "abyss_crystal",
+      "name": "Cristal Abissal",
+      "solid": true,
+      "is_wall": false,
+      "hardness": 4,
+      "light_color": [0.68, 0.25, 1.0],
+      "light_radius": 9,
+      "atlas_coords": [6, 2],
+      "drop_item": "abyss_crystal"
+    },
+    {
+      "id": 24,
+      "code": "crystal_wall",
+      "name": "Parede Cristalina",
+      "solid": false,
+      "is_wall": true,
+      "hardness": 1,
+      "light_color": null,
+      "light_radius": 0,
+      "atlas_coords": [7, 2],
+      "drop_item": "crystal_wall"
+    },
+    {
+      "id": 25,
+      "code": "abyss_wall",
+      "name": "Parede Abissal",
+      "solid": false,
+      "is_wall": true,
+      "hardness": 1,
+      "light_color": null,
+      "light_radius": 0,
+      "atlas_coords": [0, 3],
+      "drop_item": "abyss_wall"
+    },
+    {
+      "id": 26,
+      "code": "wood_platform",
+      "name": "Plataforma de Madeira",
+      "solid": false,
+      "is_platform": true,
+      "is_wall": false,
+      "hardness": 1,
+      "light_color": null,
+      "light_radius": 0,
+      "atlas_coords": [1, 3],
+      "drop_item": "wood_platform"
+    },
+    {
+      "id": 27,
+      "code": "wood_ladder",
+      "name": "Escada de Madeira",
+      "solid": false,
+      "is_ladder": true,
+      "is_wall": false,
+      "hardness": 1,
+      "light_color": null,
+      "light_radius": 0,
+      "atlas_coords": [2, 3],
+      "drop_item": "wood_ladder"
     }
   ]
 }

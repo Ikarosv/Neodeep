@@ -28,6 +28,63 @@
       ]
     },
     {
+      "id": "craft_wood_hammer",
+      "output": "wood_hammer",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 5 }
+      ]
+    },
+    {
+      "id": "craft_wood_axe",
+      "output": "wood_axe",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 5 }
+      ]
+    },
+    {
+      "id": "craft_wood_platform",
+      "output": "wood_platform",
+      "amount": 2,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 1 }
+      ]
+    },
+    {
+      "id": "craft_wood_ladder",
+      "output": "wood_ladder",
+      "amount": 3,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_sovereign_seal",
+      "output": "sovereign_seal",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "abyss_crystal", "amount": 8 },
+        { "item": "neo_crystal", "amount": 8 },
+        { "item": "iron_bar", "amount": 8 }
+      ]
+    },
+    {
+      "id": "craft_core_tear",
+      "output": "core_tear",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "abyss_crystal", "amount": 4 },
+        { "item": "neo_crystal", "amount": 4 }
+      ]
+    },
+    {
       "id": "craft_furnace",
       "output": "furnace",
       "amount": 1,
@@ -242,6 +299,198 @@
         { "item": "wood_planks", "amount": 8 },
         { "item": "iron_bar", "amount": 3 },
         { "item": "torch", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_wood_chest",
+      "output": "wood_chest",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 8 },
+        { "item": "iron_bar", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_neo_relay",
+      "output": "neo_relay",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 6 },
+        { "item": "neo_crystal", "amount": 6 },
+        { "item": "copper_bar", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_iron_helm",
+      "output": "iron_helm",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 6 }
+      ]
+    },
+    {
+      "id": "craft_iron_chestplate",
+      "output": "iron_chestplate",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 10 }
+      ]
+    },
+    {
+      "id": "craft_iron_greaves",
+      "output": "iron_greaves",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 8 }
+      ]
+    },
+    {
+      "id": "craft_neo_hood",
+      "output": "neo_hood",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "neo_crystal", "amount": 5 },
+        { "item": "copper_bar", "amount": 3 }
+      ]
+    },
+    {
+      "id": "craft_neo_robe",
+      "output": "neo_robe",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "neo_crystal", "amount": 8 },
+        { "item": "iron_bar", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_neo_boots",
+      "output": "neo_boots",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "neo_crystal", "amount": 5 },
+        { "item": "iron_bar", "amount": 3 }
+      ]
+    },
+    {
+      "id": "craft_voltaic_seal",
+      "output": "voltaic_seal",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "neo_crystal", "amount": 6 },
+        { "item": "iron_bar", "amount": 6 },
+        { "item": "copper_bar", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_abyssal_seal",
+      "output": "abyssal_seal",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "abyss_crystal", "amount": 6 },
+        { "item": "neo_crystal", "amount": 6 },
+        { "item": "iron_bar", "amount": 6 }
+      ]
+    },
+    {
+      "id": "craft_wisp_tome",
+      "output": "wisp_tome",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "neo_crystal", "amount": 6 },
+        { "item": "wood_planks", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_voltaic_guitar",
+      "output": "voltaic_guitar",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "copper_bar", "amount": 6 },
+        { "item": "neo_crystal", "amount": 4 },
+        { "item": "wood_planks", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_arc_turret_kit",
+      "output": "arc_turret_kit",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 8 },
+        { "item": "copper_bar", "amount": 4 },
+        { "item": "neo_crystal", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_acid_flask",
+      "output": "acid_flask",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "copper_bar", "amount": 3 },
+        { "item": "neo_crystal", "amount": 2 },
+        { "item": "stone", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_swift_anklet",
+      "output": "swift_anklet",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "copper_bar", "amount": 4 },
+        { "item": "wood_planks", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_iron_ring",
+      "output": "iron_ring",
+      "amount": 1,
+      "station": "anvil",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 5 }
+      ]
+    },
+    {
+      "id": "craft_neo_charm",
+      "output": "neo_charm",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "neo_crystal", "amount": 5 },
+        { "item": "copper_bar", "amount": 3 }
+      ]
+    },
+    {
+      "id": "craft_neo_watch",
+      "output": "neo_watch",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "copper_bar", "amount": 3 },
+        { "item": "neo_crystal", "amount": 1 }
+      ]
+    },
+    {
+      "id": "craft_depth_compass",
+      "output": "depth_compass",
+      "amount": 1,
+      "station": "workbench",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 3 },
+        { "item": "neo_crystal", "amount": 1 }
       ]
     }
   ]

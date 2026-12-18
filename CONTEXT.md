@@ -1,6 +1,6 @@
 # CONTEXT.md — Neodeep
 
-- **Gênero:** Sandbox 2D de corte vertical (lateral) — DNA de *Terraria* (progressão vertical + equipamentos + chefes), *Minecraft* (mundo procedural infinito por chunks), *Necesse* (base viva com drones/espíritos auxiliares e NPCs) e *Elden Ring* (chefes com telegraphing, golpes atrasados, Dodge Roll com i-frames, Stamina, quebra de postura/Stagger, Parry e Fase 2).
+- **Gênero:** Sandbox 2D de corte vertical (lateral) com mundo procedural infinito em chunks `32x32`, progressão vertical por equipamentos e chefes técnicos (telegraphing, golpes atrasados, Dodge Roll com i-frames, Stamina, quebra de postura/Stagger, Parry e Fase 2) e Base Viva automatizada com NPCs e drones auxiliares.
 - **Identidade:** Homenagem a *Neoenergia* + *Aetherdeep* — contraste de subsolo profundo com relés, veios e cristais de Neo-Energia.
 - **Modelo:** F2P justo (zero Pay-to-Win; cosméticos/supporter/hospedagem opcional).
 - **Plataformas & Baseline:** PC instalável primeiro (Windows/Linux, baseline `GT 730 4 GB` @ 60 FPS) e Mobile nativo no futuro.

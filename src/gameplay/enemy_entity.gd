@@ -1,12 +1,13 @@
 class_name EnemyEntity
 extends RefCounted
 
-## Runtime enemy & boss state (HP, Poise/Stagger, Phase 2, Elden-style telegraph states, net sync).
+## Runtime enemy & boss state (HP, Poise/Stagger, Phase 2, telegraph states, net sync).
 
 var id: int = 0
 var kind: String = "slime_voltaic"
 var name: String = "Slime Voltaico"
 var is_boss: bool = false
+var is_nocturnal: bool = false
 
 var pos: Vector2 = Vector2.ZERO
 var vel: Vector2 = Vector2.ZERO
@@ -20,6 +21,9 @@ var max_hp: float = 65.0
 var poise: float = 0.0
 var max_poise: float = 40.0
 var stagger_timer: float = 0.0
+var bleed: float = 0.0
+var max_bleed: float = 100.0
+var corroded_timer: float = 0.0
 var phase: int = 1
 var phase2_triggered: bool = false
 
@@ -47,7 +51,8 @@ func is_staggered() -> bool:
 
 
 func apply_hit(damage: float, poise_dmg: float, knockback: Vector2) -> Dictionary:
-	hp = maxf(0.0, hp - damage)
+	var final_damage: float = damage * (1.25 if corroded_timer > 0.0 else 1.0)
+	hp = maxf(0.0, hp - final_damage)
 	hurt_flash = 0.16
 	if not is_boss:
 		vel += knockback
@@ -82,6 +87,19 @@ func apply_hit(damage: float, poise_dmg: float, knockback: Vector2) -> Dictionar
 	}
 
 
+func apply_bleed(amount: float) -> Dictionary:
+	if amount <= 0.0 or hp <= 0.0:
+		return {"procced": false, "damage": 0.0, "killed": false}
+	bleed += amount
+	if bleed >= max_bleed:
+		bleed = 0.0
+		var burst: float = minf(260.0, max_hp * 0.12) + 25.0
+		hp = maxf(0.0, hp - burst)
+		hurt_flash = 0.24
+		return {"procced": true, "damage": burst, "killed": hp <= 0.0}
+	return {"procced": false, "damage": 0.0, "killed": false}
+
+
 func to_net_dict() -> Dictionary:
 	return {
 		"id": id,
@@ -100,6 +118,8 @@ func to_net_dict() -> Dictionary:
 		"poise": poise,
 		"max_poise": max_poise,
 		"stagger": stagger_timer,
+		"bleed": bleed,
+		"corroded": corroded_timer,
 		"phase": phase,
 		"state": state,
 		"telegraph": telegraph_color,
@@ -123,6 +143,8 @@ static func from_net_dict(d: Dictionary) -> EnemyEntity:
 	e.poise = float(d.get("poise", 0.0))
 	e.max_poise = float(d.get("max_poise", 40.0))
 	e.stagger_timer = float(d.get("stagger", 0.0))
+	e.bleed = float(d.get("bleed", 0.0))
+	e.corroded_timer = float(d.get("corroded", 0.0))
 	e.phase = int(d.get("phase", 1))
 	e.state = str(d.get("state", "idle"))
 	e.telegraph_color = str(d.get("telegraph", "none"))

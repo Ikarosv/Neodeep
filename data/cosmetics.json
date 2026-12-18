@@ -1,0 +1,44 @@
+{
+  "cosmetics": [
+    {
+      "id": "cape_cyan",
+      "name": "Capa do Fluxo Neo",
+      "slot": "cape",
+      "cost": 0,
+      "color_hex": "#00E5FF",
+      "description": "Capa luminosa inicial puramente estética (0 bônus de combate)."
+    },
+    {
+      "id": "cape_amber",
+      "name": "Manto da Raiz Antiga",
+      "slot": "cape",
+      "cost": 50,
+      "color_hex": "#FFAB00",
+      "description": "Manto âmbar comemorativo sem impacto em atributos."
+    },
+    {
+      "id": "cape_abyss",
+      "name": "Véu do Abismo",
+      "slot": "cape",
+      "cost": 100,
+      "color_hex": "#AA40FF",
+      "description": "Tecido violeta etéreo das profundezas abissais (apenas visual)."
+    },
+    {
+      "id": "halo_neo",
+      "name": "Aura Prismática",
+      "slot": "aura",
+      "cost": 75,
+      "color_hex": "#80F3FF",
+      "description": "Anel prismático decorativo ao redor do personagem."
+    },
+    {
+      "id": "pet_spark",
+      "name": "Faísca Companheira",
+      "slot": "pet",
+      "cost": 80,
+      "color_hex": "#FFE57F",
+      "description": "Mascote luminoso pacífico que acompanha você (não ataca)."
+    }
+  ]
+}

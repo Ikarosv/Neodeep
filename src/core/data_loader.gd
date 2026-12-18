@@ -10,9 +10,10 @@ var recipes: Array = []
 var biomes: Array = []
 var classes: Array = []
 var bosses: Array = []
+var loaded_mods: Array[Dictionary] = []
 
 
-func load_all() -> bool:
+func load_all(mods_root: String = "user://mods") -> bool:
 	blocks_by_id.clear()
 	blocks_by_code.clear()
 	items_by_id.clear()
@@ -20,6 +21,7 @@ func load_all() -> bool:
 	biomes.clear()
 	classes.clear()
 	bosses.clear()
+	loaded_mods.clear()
 
 	var blocks_data: Variant = _read_json("res://data/blocks.json")
 	if typeof(blocks_data) != TYPE_DICTIONARY or not blocks_data.has("blocks"):
@@ -54,7 +56,67 @@ func load_all() -> bool:
 	if typeof(bosses_data) == TYPE_DICTIONARY and bosses_data.has("bosses"):
 		bosses = bosses_data["bosses"]
 
+	load_mods(mods_root)
 	return not blocks_by_id.is_empty() and not items_by_id.is_empty()
+
+
+func load_mods(mods_root: String = "user://mods") -> int:
+	var abs_root: String = ProjectSettings.globalize_path(mods_root)
+	var da: DirAccess = DirAccess.open(abs_root)
+	if da == null:
+		return 0
+	var count: int = 0
+	da.list_dir_begin()
+	var entry: String = da.get_next()
+	while not entry.is_empty():
+		if da.current_is_dir() and not entry.begins_with("."):
+			var mod_dir: String = abs_root.path_join(entry)
+			var meta: Dictionary = {"id": entry, "name": entry, "version": "1.0.0"}
+			var meta_path: String = mod_dir.path_join("mod.json")
+			if FileAccess.file_exists(meta_path):
+				var mp: Variant = _read_json(meta_path, true)
+				if typeof(mp) == TYPE_DICTIONARY:
+					for k in (mp as Dictionary).keys():
+						meta[k] = (mp as Dictionary)[k]
+			_merge_mod_dir(mod_dir)
+			loaded_mods.append(meta)
+			count += 1
+		entry = da.get_next()
+	da.list_dir_end()
+	return count
+
+
+func _merge_mod_dir(mod_dir: String) -> void:
+	var b_path: String = mod_dir.path_join("blocks.json")
+	if FileAccess.file_exists(b_path):
+		var bd: Variant = _read_json(b_path, true)
+		if typeof(bd) == TYPE_DICTIONARY and (bd as Dictionary).has("blocks"):
+			for b in (bd as Dictionary)["blocks"]:
+				var bid: int = int(b.get("id", 0))
+				var bcode: String = str(b.get("code", ""))
+				blocks_by_id[bid] = b
+				blocks_by_code[bcode] = b
+
+	var i_path: String = mod_dir.path_join("items.json")
+	if FileAccess.file_exists(i_path):
+		var idata: Variant = _read_json(i_path, true)
+		if typeof(idata) == TYPE_DICTIONARY and (idata as Dictionary).has("items"):
+			for it in (idata as Dictionary)["items"]:
+				items_by_id[str(it.get("id", ""))] = it
+
+	var r_path: String = mod_dir.path_join("recipes.json")
+	if FileAccess.file_exists(r_path):
+		var rd: Variant = _read_json(r_path, true)
+		if typeof(rd) == TYPE_DICTIONARY and (rd as Dictionary).has("recipes"):
+			for r in (rd as Dictionary)["recipes"]:
+				recipes.append(r)
+
+	var bo_path: String = mod_dir.path_join("bosses.json")
+	if FileAccess.file_exists(bo_path):
+		var bod: Variant = _read_json(bo_path, true)
+		if typeof(bod) == TYPE_DICTIONARY and (bod as Dictionary).has("bosses"):
+			for bo in (bod as Dictionary)["bosses"]:
+				bosses.append(bo)
 
 
 func get_block(block_id: int) -> Dictionary:
@@ -109,13 +171,26 @@ func is_block_wall(block_id: int) -> bool:
 	return bool(blocks_by_id[block_id].get("is_wall", false))
 
 
-func _read_json(res_path: String) -> Variant:
+func is_block_platform(block_id: int) -> bool:
+	if not blocks_by_id.has(block_id):
+		return false
+	return bool(blocks_by_id[block_id].get("is_platform", false))
+
+
+func is_block_ladder(block_id: int) -> bool:
+	if not blocks_by_id.has(block_id):
+		return false
+	return bool(blocks_by_id[block_id].get("is_ladder", false))
+
+
+func _read_json(res_path: String, optional_missing: bool = false) -> Variant:
 	var path: String = res_path
 	if not FileAccess.file_exists(path):
 		path = ProjectSettings.globalize_path(res_path)
 	var file: FileAccess = FileAccess.open(path, FileAccess.READ)
 	if file == null:
-		push_error("DataLoader: cannot open %s" % res_path)
+		if not optional_missing:
+			push_error("DataLoader: cannot open %s" % res_path)
 		return null
 	var text: String = file.get_as_text()
 	file.close()

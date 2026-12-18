@@ -5,6 +5,7 @@ extends RefCounted
 
 var seed_value: int = 2026
 var data_loader: DataLoader
+var flat_world: bool = false
 
 var _surface_noise: FastNoiseLite
 var _cave_noise: FastNoiseLite
@@ -22,11 +23,16 @@ var _id_copper: int = 9
 var _id_iron: int = 10
 var _id_dirt_wall: int = 13
 var _id_stone_wall: int = 14
+var _id_crystal_stone: int = 22
+var _id_abyss_crystal: int = 23
+var _id_crystal_wall: int = 24
+var _id_abyss_wall: int = 25
 
 
-func _init(p_seed: int, p_data: DataLoader) -> void:
+func _init(p_seed: int, p_data: DataLoader, p_flat: bool = false) -> void:
 	seed_value = p_seed
 	data_loader = p_data
+	flat_world = p_flat
 	_cache_block_ids()
 	_setup_noises()
 
@@ -46,6 +52,10 @@ func _cache_block_ids() -> void:
 	_id_iron = data_loader.get_block_id("iron_ore")
 	_id_dirt_wall = data_loader.get_block_id("dirt_wall")
 	_id_stone_wall = data_loader.get_block_id("stone_wall")
+	_id_crystal_stone = data_loader.get_block_id("crystal_stone")
+	_id_abyss_crystal = data_loader.get_block_id("abyss_crystal")
+	_id_crystal_wall = data_loader.get_block_id("crystal_wall")
+	_id_abyss_wall = data_loader.get_block_id("abyss_wall")
 
 
 func _setup_noises() -> void:
@@ -66,9 +76,36 @@ func _setup_noises() -> void:
 
 
 func get_surface_y(wx: int) -> int:
+	if flat_world:
+		return 2
 	# Y grows downwards in Godot 2D: surface oscillates roughly between y = -4 and y = +8
 	var n: float = _surface_noise.get_noise_1d(float(wx))
 	return int(round(n * 6.0)) + 2
+
+
+func get_biome_at_depth(depth: int) -> String:
+	if depth < 22:
+		return "surface_forest"
+	if depth < 85:
+		return "rocky_underground"
+	if depth < 180:
+		return "neocrystal_caverns"
+	return "deep_abyss"
+
+
+func get_biome_at_world(wx: int, wy: int) -> String:
+	return get_biome_at_depth(wy - get_surface_y(wx))
+
+
+func get_biome_name_at(wx: int, wy: int) -> String:
+	var bid: String = get_biome_at_world(wx, wy)
+	if bid == "surface_forest":
+		return "Superfície Floresta"
+	if bid == "rocky_underground":
+		return "Subsolo Rochoso"
+	if bid == "neocrystal_caverns":
+		return "Cavernas de Neo-Cristal"
+	return "Abismo Profundo"
 
 
 func generate_chunk(chunk_coords: Vector2i) -> Chunk:
@@ -87,17 +124,25 @@ func generate_chunk(chunk_coords: Vector2i) -> Chunk:
 				continue
 
 			var depth: int = wy - surf_y
-			var wall_id: int = _id_dirt_wall if depth < dirt_depth else _id_stone_wall
+			var biome: String = get_biome_at_depth(depth)
+			var wall_id: int = _id_dirt_wall
+			if biome == "rocky_underground":
+				wall_id = _id_stone_wall
+			elif biome == "neocrystal_caverns":
+				wall_id = _id_crystal_wall
+			elif biome == "deep_abyss":
+				wall_id = _id_abyss_wall
 			chunk.set_wall(lx, ly, wall_id)
 
 			if depth == 0:
 				chunk.set_block(lx, ly, _id_grass)
 				continue
 
-			# Carve caves below shallow ground
-			if depth > 4:
+			# Carve caves below shallow ground (wider crystal & abyssal caverns deeper down)
+			if depth > 4 and not flat_world:
 				var cave_val: float = _cave_noise.get_noise_2d(float(wx), float(wy))
-				if cave_val > 0.34:
+				var cave_thresh: float = 0.26 if biome == "neocrystal_caverns" else (0.28 if biome == "deep_abyss" else 0.34)
+				if cave_val > cave_thresh:
 					continue
 
 			if depth < dirt_depth:
@@ -105,16 +150,35 @@ func generate_chunk(chunk_coords: Vector2i) -> Chunk:
 			else:
 				var ore_val: float = _ore_noise.get_noise_2d(float(wx), float(wy))
 				var crystal_val: float = _ore_noise.get_noise_2d(float(wx + 500), float(wy - 200))
-				if depth > 28 and crystal_val > 0.50:
-					chunk.set_block(lx, ly, _id_neo_crystal)
-				elif depth > 16 and ore_val > 0.48:
-					chunk.set_block(lx, ly, _id_iron)
-				elif ore_val < -0.44:
-					chunk.set_block(lx, ly, _id_copper)
-				elif depth > 75:
-					chunk.set_block(lx, ly, _id_deepstone)
+				if biome == "deep_abyss":
+					if crystal_val > 0.42:
+						chunk.set_block(lx, ly, _id_abyss_crystal)
+					elif ore_val > 0.54:
+						chunk.set_block(lx, ly, _id_neo_crystal)
+					else:
+						chunk.set_block(lx, ly, _id_deepstone)
+				elif biome == "neocrystal_caverns":
+					if crystal_val > 0.36:
+						chunk.set_block(lx, ly, _id_neo_crystal)
+					elif ore_val > 0.50:
+						chunk.set_block(lx, ly, _id_iron)
+					elif ore_val < -0.48:
+						chunk.set_block(lx, ly, _id_copper)
+					elif (crystal_val + ore_val) > 0.05:
+						chunk.set_block(lx, ly, _id_crystal_stone)
+					else:
+						chunk.set_block(lx, ly, _id_stone)
 				else:
-					chunk.set_block(lx, ly, _id_stone)
+					if depth > 28 and crystal_val > 0.50:
+						chunk.set_block(lx, ly, _id_neo_crystal)
+					elif depth > 16 and ore_val > 0.48:
+						chunk.set_block(lx, ly, _id_iron)
+					elif ore_val < -0.44:
+						chunk.set_block(lx, ly, _id_copper)
+					elif depth > 75:
+						chunk.set_block(lx, ly, _id_deepstone)
+					else:
+						chunk.set_block(lx, ly, _id_stone)
 
 	_place_trees(chunk, base_wx, base_wy)
 	chunk.dirty_render = true
@@ -123,6 +187,8 @@ func generate_chunk(chunk_coords: Vector2i) -> Chunk:
 
 
 func _place_trees(chunk: Chunk, base_wx: int, base_wy: int) -> void:
+	if flat_world:
+		return
 	# Deterministic tree placement on surface columns (avoiding spawn x near 0)
 	for wx in range(base_wx - 2, base_wx + Chunk.SIZE + 3):
 		if abs(wx) <= 4:

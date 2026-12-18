@@ -1,4 +1,4 @@
-# Neodeep — Sandbox 2D Lateral (Terraria + Necesse + Minecraft + Elden Ring Bosses)
+# Neodeep — Sandbox 2D Lateral
 
 **Neodeep** é um jogo sandbox 2D gratuito (F2P justo, zero P2W), leve para PCs modestos (`OpenGL 3 / GL Compatibility`) e preparado para Mobile e Co-op desde o dia 1.
 
@@ -28,7 +28,7 @@
 - `Tab` / `E` / `I`: Abrir **Mochila (36 slots) + Crafting + Atributos (6 stats)**
 - `=` / `-`: Ajustar zoom da câmera (`1.0x` a `2.2x`, padrão `1.4x`)
 - `Q` / `Ctrl + Q`: Jogar 1 item / pilha inteira do slot selecionado no chão
-- `F3`: Alternar Painel Debug (FPS, posição, chunk, spawn de inimigos/Boss 01, Dia/Noite e kit de combate)
+- `F3`: Alternar Painel Debug (FPS, posição, chunk, bioma, spawn de inimigos/Bosses 01–04, Dia/Noite, kits Combate/Base/Classes/Marco 3)
 
 ### Rodar Testes Automatizados (`--headless`)
 ```powershell
@@ -61,16 +61,18 @@
 - [x] **Boss 01: Vigia da Raiz Férrea** (telegraphing, golpe atrasado, Fase 2, Núcleo de atributo permanente)
 - [x] Save/Load persistente de mundos e personagens em `user://worlds/`
 
-### Marco 2 — Base Viva (*Fator Necesse*) & Biomas
-- [ ] Detecção de casa válida + NPCs moradores (Ferreiro, Mercador, Médica)
-- [ ] Baús inteligentes + **Drones/Espíritos Neo-Auxiliares flutuantes** (coleta e organização automática)
-- [ ] Cavernas de Neo-Cristal e Cavernas Profundas dedicadas
-- [ ] **Boss 02: Golem do Veio Voltaico** + **Boss 03: Dama dos Ecos Abissais**
-- [ ] Mecânicas assinatura de Curandeiro, Summoner, Bardo, Engenheiro, Alquimista e Ladino (Stealth/Bleed/Perfect Dodge)
+### Marco 2 — Base Viva & Biomas
+- [x] Renderização em camadas no personagem (item equipado na mão + armaduras visíveis no corpo)
+- [x] Detecção de casa válida + NPCs moradores (Ferreiro, Mercador, Médica)
+- [x] Baús inteligentes + **Drones/Espíritos Neo-Auxiliares flutuantes** (coleta e organização automática)
+- [x] Cavernas de Neo-Cristal e Cavernas Profundas dedicadas
+- [x] **Boss 02: Golem do Veio Voltaico** + **Boss 03: Dama dos Ecos Abissais**
+- [x] Mecânicas assinatura de Curandeiro, Summoner, Bardo, Engenheiro, Alquimista e Ladino (Stealth/Bleed/Perfect Dodge)
 
 ### Marco 3 — Endgame, Mods, Mobile & F2P
-- [ ] Abismo Profundo + **Boss 04: Soberano do Núcleo Neo** + item de Respec (*Lágrima do Núcleo*)
-- [ ] Carregador oficial de mods em `user://mods/`
-- [ ] Gerador automático de Wiki estática a partir de `/data/*.json`
-- [ ] Controles Touch + HUD adaptativa para Android/iOS
-- [ ] Áudio, partículas, screen shake, lobby P2P (GodotSteam) e loja cosmética não-P2W
+- [x] Revisão & Polimento de Física (gravidade, aceleração/inércia, coyote time, jump buffer, colisão AABB, plataformas/escadas)
+- [x] Abismo Profundo + **Boss 04: Soberano do Núcleo Neo** + item de Respec (*Lágrima do Núcleo*)
+- [x] Carregador oficial de mods em `user://mods/`
+- [x] Gerador automático de Wiki estática a partir de `/data/*.json`
+- [x] Controles Touch + HUD adaptativa para Android/iOS
+- [x] Áudio, partículas, screen shake, lobby P2P (GodotSteam) e loja cosmética não-P2W
