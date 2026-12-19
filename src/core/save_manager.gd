@@ -51,6 +51,7 @@ static func save_game(net_session: NetSession, world_name: String = "world_1", b
 		"version": 1,
 		"seed": net_session.world_seed,
 		"flat_world": net_session.chunk_mgr.flat_world,
+		"world_type": net_session.world_type,
 		"time_of_day": net_session.day_night.time_of_day if net_session.day_night != null else 0.333,
 		"deltas": net_session.chunk_mgr.serialize_deltas(),
 		"base": net_session.base_mgr.to_save_dict() if net_session.base_mgr != null else {},
@@ -85,7 +86,8 @@ static func load_game(net_session: NetSession, world_name: String = "world_1", b
 	var payload: Dictionary = parsed
 	var seed_val: int = int(payload.get("seed", 2026))
 	var flat_val: bool = bool(payload.get("flat_world", false))
-	net_session.start_solo(seed_val, flat_val)
+	var wt_val: String = str(payload.get("world_type", "standard"))
+	net_session.start_solo(seed_val, flat_val, wt_val)
 
 	if net_session.day_night != null:
 		net_session.day_night.time_of_day = float(payload.get("time_of_day", 0.333))

@@ -38,7 +38,8 @@ func load_all(mods_root: String = "user://mods") -> bool:
 		push_error("DataLoader: failed to load items.json")
 		return false
 	for it in items_data["items"]:
-		items_by_id[str(it.get("id", ""))] = it
+		var norm_it: Dictionary = ItemRegistry.normalize_item(it)
+		items_by_id[str(norm_it.get("id", ""))] = norm_it
 
 	var recipes_data: Variant = _read_json("res://data/recipes.json")
 	if typeof(recipes_data) == TYPE_DICTIONARY and recipes_data.has("recipes"):
@@ -102,7 +103,8 @@ func _merge_mod_dir(mod_dir: String) -> void:
 		var idata: Variant = _read_json(i_path, true)
 		if typeof(idata) == TYPE_DICTIONARY and (idata as Dictionary).has("items"):
 			for it in (idata as Dictionary)["items"]:
-				items_by_id[str(it.get("id", ""))] = it
+				var norm_mod_it: Dictionary = ItemRegistry.normalize_item(it)
+				items_by_id[str(norm_mod_it.get("id", ""))] = norm_mod_it
 
 	var r_path: String = mod_dir.path_join("recipes.json")
 	if FileAccess.file_exists(r_path):
@@ -131,6 +133,14 @@ func get_block_id(code: String) -> int:
 
 func get_item(item_id: String) -> Dictionary:
 	return items_by_id.get(item_id, {})
+
+
+func register_item(raw_def: Dictionary) -> Dictionary:
+	var norm: Dictionary = ItemRegistry.normalize_item(raw_def)
+	var item_id: String = str(norm.get("id", ""))
+	if not item_id.is_empty():
+		items_by_id[item_id] = norm
+	return norm
 
 
 func get_item_max_stack(item_id: String) -> int:

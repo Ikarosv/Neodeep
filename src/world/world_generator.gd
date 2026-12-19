@@ -136,6 +136,7 @@ func generate_chunk(chunk_coords: Vector2i) -> Chunk:
 
 			if depth == 0:
 				chunk.set_block(lx, ly, _id_grass)
+				chunk.set_variant(lx, ly, get_tile_variation(wx, wy, seed_value))
 				continue
 
 			# Carve caves below shallow ground (wider crystal & abyssal caverns deeper down)
@@ -179,6 +180,7 @@ func generate_chunk(chunk_coords: Vector2i) -> Chunk:
 						chunk.set_block(lx, ly, _id_deepstone)
 					else:
 						chunk.set_block(lx, ly, _id_stone)
+			chunk.set_variant(lx, ly, get_tile_variation(wx, wy, seed_value))
 
 	_place_trees(chunk, base_wx, base_wy)
 	chunk.dirty_render = true
@@ -230,6 +232,20 @@ func _set_if_if_empty(chunk: Chunk, base_wx: int, base_wy: int, wx: int, wy: int
 	if lx >= 0 and lx < Chunk.SIZE and ly >= 0 and ly < Chunk.SIZE:
 		if chunk.get_block(lx, ly) == _id_air:
 			chunk.set_block(lx, ly, bid)
+
+
+static func get_tile_variation(wx: int, wy: int, seed_val: int = 0) -> int:
+	var v: int = (wx * 73856093) ^ (wy * 19349663) ^ (seed_val * 83492791)
+	v = ((v >> 16) ^ v) * 0x45d9f3b
+	v = (v >> 16) ^ v
+	return v & 3
+
+
+static func get_tree_crown_variant(wx: int, seed_val: int = 0) -> int:
+	var v: int = (wx * 2654435761) ^ (seed_val * 19349663)
+	v = ((v >> 16) ^ v) * 0x45d9f3b
+	v = (v >> 16) ^ v
+	return v & 3
 
 
 func _hash_int(x: int, s: int) -> int:

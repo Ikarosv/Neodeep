@@ -1,0 +1,52 @@
+{
+  "character": "viajante",
+  "weapon_style": "sword",
+  "draw_equipped_item": true,
+  "baseSize": { "w": 80, "h": 64 },
+  "anchor": { "x": 40, "y": 62 },
+  "scale": 1.0,
+  "facing": "right",
+  "animations": {
+    "idle": {
+      "frameCount": 4,
+      "frames": [
+        { "frame": 0, "x": 0, "y": 0, "w": 80, "h": 64 },
+        { "frame": 1, "x": 80, "y": 0, "w": 80, "h": 64 },
+        { "frame": 2, "x": 160, "y": 0, "w": 80, "h": 64 },
+        { "frame": 3, "x": 240, "y": 0, "w": 80, "h": 64 }
+      ]
+    },
+    "move": {
+      "frameCount": 6,
+      "frames": [
+        { "frame": 0, "x": 0, "y": 64, "w": 80, "h": 64 },
+        { "frame": 1, "x": 80, "y": 64, "w": 80, "h": 64 },
+        { "frame": 2, "x": 160, "y": 64, "w": 80, "h": 64 },
+        { "frame": 3, "x": 240, "y": 64, "w": 80, "h": 64 },
+        { "frame": 4, "x": 320, "y": 64, "w": 80, "h": 64 },
+        { "frame": 5, "x": 400, "y": 64, "w": 80, "h": 64 }
+      ]
+    },
+    "jump": {
+      "frameCount": 3,
+      "frames": [
+        { "frame": 0, "x": 0, "y": 128, "w": 80, "h": 64 },
+        { "frame": 1, "x": 80, "y": 128, "w": 80, "h": 64 },
+        { "frame": 2, "x": 160, "y": 128, "w": 80, "h": 64 }
+      ]
+    },
+    "attack": {
+      "frameCount": 8,
+      "frames": [
+        { "frame": 0, "x": 0, "y": 192, "w": 80, "h": 64, "hand": { "x": 9.0, "y": -24.0, "angle": -0.25, "pose": "carry", "rot_deg": 0.0 } },
+        { "frame": 1, "x": 80, "y": 192, "w": 80, "h": 64, "hand": { "x": -10.0, "y": -26.0, "angle": -1.75, "pose": "carry", "rot_deg": -90.0 } },
+        { "frame": 2, "x": 160, "y": 192, "w": 80, "h": 64, "hand": { "x": -10.0, "y": -40.0, "angle": -2.15, "pose": "carry", "rot_deg": -90.0 } },
+        { "frame": 3, "x": 240, "y": 192, "w": 80, "h": 64, "hand": { "x": -2.0, "y": -47.0, "angle": -1.55, "pose": "carry", "rot_deg": -90.0 } },
+        { "frame": 4, "x": 320, "y": 192, "w": 80, "h": 64, "hand": { "x": 20.0, "y": -32.0, "angle": 0.72, "pose": "horiz", "rot_deg": 0.0 } },
+        { "frame": 5, "x": 400, "y": 192, "w": 80, "h": 64, "hand": { "x": 17.0, "y": -19.0, "angle": 1.55, "pose": "slash", "rot_deg": 0.0 } },
+        { "frame": 6, "x": 480, "y": 192, "w": 80, "h": 64, "hand": { "x": -10.0, "y": -20.0, "angle": 2.25, "pose": "low", "rot_deg": 90.0 } },
+        { "frame": 7, "x": 560, "y": 192, "w": 80, "h": 64, "hand": { "x": 10.0, "y": -24.0, "angle": -0.20, "pose": "carry", "rot_deg": 0.0 } }
+      ]
+    }
+  }
+}

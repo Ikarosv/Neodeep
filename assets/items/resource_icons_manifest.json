@@ -1,0 +1,21 @@
+{
+  "count": 12,
+  "iconSize": {
+    "h": 24,
+    "w": 24
+  },
+  "items": [
+    "dirt",
+    "stone",
+    "wood_planks",
+    "wood_log",
+    "deepstone",
+    "copper_ore",
+    "iron_ore",
+    "neo_crystal",
+    "copper_bar",
+    "iron_bar",
+    "minor_hp_potion",
+    "energy_elixir"
+  ]
+}

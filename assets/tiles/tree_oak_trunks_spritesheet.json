@@ -1,0 +1,34 @@
+{
+  "cellSize": {
+    "h": 32,
+    "w": 32
+  },
+  "id": "tree_oak_trunks",
+  "parts": [
+    {
+      "h": 32,
+      "index": 0,
+      "part": "base",
+      "w": 32,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "h": 32,
+      "index": 1,
+      "part": "trunk",
+      "w": 32,
+      "x": 32,
+      "y": 0
+    },
+    {
+      "h": 32,
+      "index": 2,
+      "part": "branch",
+      "w": 32,
+      "x": 64,
+      "y": 0
+    }
+  ],
+  "trunkWidthPx": 10
+}

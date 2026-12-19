@@ -1,0 +1,31 @@
+{
+  "anchor": {
+    "x": 16,
+    "y": 32
+  },
+  "cellSize": {
+    "h": 32,
+    "w": 32
+  },
+  "id": "surface_stations",
+  "props": {
+    "furnace": {
+      "h": 32,
+      "w": 32,
+      "x": 32,
+      "y": 0
+    },
+    "wood_chest": {
+      "h": 32,
+      "w": 32,
+      "x": 64,
+      "y": 0
+    },
+    "workbench": {
+      "h": 32,
+      "w": 32,
+      "x": 0,
+      "y": 0
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "anchor": {
+    "x": 40,
+    "y": 62
+  },
+  "animations": {
+    "parry": {
+      "frameCount": 4,
+      "frames": [
+        {
+          "frame": 0,
+          "h": 64,
+          "hand": {
+            "pose": "carry",
+            "rot_deg": 0.0,
+            "x": 10.0,
+            "y": -26.0
+          },
+          "w": 80,
+          "x": 0,
+          "y": 0
+        },
+        {
+          "frame": 1,
+          "h": 64,
+          "hand": {
+            "pose": "carry",
+            "rot_deg": 0.0,
+            "x": 11.0,
+            "y": -29.0
+          },
+          "w": 80,
+          "x": 80,
+          "y": 0
+        },
+        {
+          "frame": 2,
+          "h": 64,
+          "hand": {
+            "pose": "horiz",
+            "rot_deg": 0.0,
+            "x": 16.0,
+            "y": -28.0
+          },
+          "w": 80,
+          "x": 160,
+          "y": 0
+        },
+        {
+          "frame": 3,
+          "h": 64,
+          "hand": {
+            "pose": "carry",
+            "rot_deg": 0.0,
+            "x": 9.0,
+            "y": -22.0
+          },
+          "w": 80,
+          "x": 240,
+          "y": 0
+        }
+      ]
+    }
+  },
+  "baseSize": {
+    "h": 64,
+    "w": 80
+  },
+  "character": "viajante",
+  "draw_equipped_item": true,
+  "facing": "right",
+  "scale": 1.0
+}

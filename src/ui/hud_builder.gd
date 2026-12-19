@@ -1,17 +1,23 @@
 class_name HudBuilder
 extends CanvasLayer
 
-## Code-first responsive UI/UX: Dark-Glass Neo theme, minimal gameplay HUD,
-## Screen-relative floating inventory (items+crafting left, armor+5 accessories right), separate Attributes modal.
+## Code-first responsive UI/UX: Neo-Abyssal Dark-Glass theme, minimal gameplay HUD,
+## crisp pixel-art slots with tier borders, screen-relative floating inventory, and refined modals.
 
-signal solo_requested(seed_val: int, flat_world: bool)
+signal solo_requested(seed_val: int, flat_world: bool, world_type: String)
 signal continue_requested()
 signal save_requested()
-signal host_requested(seed_val: int, port: int, flat_world: bool)
+signal host_requested(seed_val: int, port: int, flat_world: bool, world_type: String)
 signal join_requested(ip: String, port: int)
 signal quit_to_menu_requested()
 signal slot_selected(idx: int)
 signal swap_slots_requested(idx_a: int, idx_b: int)
+signal inv_left_click_requested(slot_idx: int)
+signal inv_take_one_requested(slot_idx: int)
+signal inv_trash_click_requested()
+signal inv_trash_slot_requested(slot_idx: int)
+signal drop_cursor_requested()
+signal return_cursor_requested()
 signal craft_requested(recipe_id: String)
 signal spend_attr_requested(attr_key: String)
 signal debug_action_requested(action: String, arg: String)
@@ -40,15 +46,22 @@ var top_right_actions: HBoxContainer
 var debug_panel: PanelContainer
 var debug_label: Label
 var status_label: Label
+var toast_panel: PanelContainer
 var toast_label: Label
 var clock_label: Label
+var buff_bar_row: HBoxContainer
+var _buff_icons: Dictionary = {} # buff_id -> Texture2D
+var _last_buff_sig: String = ""
+var hotbar_item_label: Label
 
 var boss_panel: VBoxContainer
+var boss_card: PanelContainer
 var boss_name_label: Label
 var boss_hp_bar: ProgressBar
 var boss_poise_bar: ProgressBar
 
 var seed_input: LineEdit
+var world_type_option: OptionButton
 var flat_world_check: CheckBox
 var ip_input: LineEdit
 var port_input: LineEdit
@@ -85,10 +98,22 @@ var debug_visible: bool = false
 # Floating screen-relative Inventory + Crafting (Left) & Armor + 5 Accessories (Right)
 var inventory_panel: Control
 var inv_slot_buttons: Array[Button] = []
+var trash_slot_btn: Button
+var cursor_preview: Control
+var _cursor_icon_rect: TextureRect
+var _cursor_count_label: Label
+var _inv_ui_cards: Array[Control] = []
+var _drag_active: bool = false
+var _drag_origin_slot: int = -1
+var _rmb_hold_slot: int = -1
+var _rmb_hold_timer: float = 0.0
+var _rmb_hold_interval: float = 0.14
+var inv_count_label: Label
 var inv_detail_label: Label
 var equip_buttons: Dictionary = {} # head|body|legs|acc_1..acc_5 -> Button
 var equip_stats_label: Label
 var _slot_placeholders: Dictionary = {} # head|body|legs|accessory -> Texture2D
+var _hud_icons: Dictionary = {} # hp|stamina|energy -> Texture2D
 var base_actions_row: HBoxContainer
 var quick_stack_btn: Button
 var take_chest_btn: Button
@@ -97,13 +122,36 @@ var npc_btn_2: Button
 var core_points_label: Label
 var attr_buttons: Dictionary = {} # attr_key -> Button
 var stations_label: Label
+var craft_title_label: Label
+var craft_filter_btn: Button
+var craft_only_ready: bool = false
 var craft_list: VBoxContainer
 
 var _tiles_tex: Texture2D
 var _items_tex: Texture2D
 var _icon_cache: Dictionary = {} # item_id -> Texture2D
 
+var _slot_style_normal: StyleBoxFlat
+var _slot_style_hotbar: StyleBoxFlat
+var _slot_style_selected: StyleBoxFlat
+var _slot_style_hover: StyleBoxFlat
+var _slot_tier_styles: Dictionary = {} # tier_int -> StyleBoxFlat
+var _craft_ready_normal: StyleBoxFlat
+var _craft_ready_hover: StyleBoxFlat
+var _attr_ready_normal: StyleBoxFlat
+var _attr_ready_hover: StyleBoxFlat
+var _boss_card_phase1: StyleBoxFlat
+var _last_hotbar_rev: int = -1
+var _last_hotbar_slot: int = -1
+var _last_boss_style_mode: int = -1
+var _boss_card_phase2: StyleBoxFlat
+var _boss_card_stagger: StyleBoxFlat
+
+var _menu_particles: Array[Dictionary] = []
+var _ui_time: float = 0.0
+
 var _selected_inv_slot: int = -1
+var _hovered_inv_slot: int = -1
 var _last_inv_revision: int = -1
 var _last_stations_key: String = ""
 var _last_core_points: int = -1
@@ -112,6 +160,7 @@ var _toast_timer: float = 0.0
 var _active_npc_role: String = ""
 var _last_player_ref: PlayerEntity
 var _last_data_ref: DataLoader
+var _last_chunk_mgr_ref: ChunkManager
 
 
 func setup(p_settings: SettingsManager = null, p_cosmetics: CosmeticStore = null) -> void:
@@ -122,6 +171,8 @@ func setup(p_settings: SettingsManager = null, p_cosmetics: CosmeticStore = null
 	_tiles_tex = ArtLoader.load_texture("res://assets/tileset.png")
 	_items_tex = ArtLoader.load_texture("res://assets/items.png")
 	ui_theme = _create_modern_theme()
+	_init_shared_styles()
+	_hud_icons = UiThemeFactory.build_hud_icons()
 	_build_slot_placeholders()
 	_build_menu()
 	_build_hud()
@@ -130,51 +181,248 @@ func setup(p_settings: SettingsManager = null, p_cosmetics: CosmeticStore = null
 	_build_settings_panel()
 	_build_cosmetic_panel()
 	_build_touch_controls()
+	_build_cursor_preview()
 	show_menu()
 
 
 func _process(dt: float) -> void:
+	_ui_time += dt
+
 	if _toast_timer > 0.0:
 		_toast_timer = maxf(0.0, _toast_timer - dt)
+		var alpha: float = 1.0
 		if _toast_timer <= 0.0:
 			toast_label.visible = false
-		elif _toast_timer < 0.5:
-			toast_label.modulate.a = _toast_timer / 0.5
+			if toast_panel != null:
+				toast_panel.visible = false
 		else:
-			toast_label.modulate.a = 1.0
+			alpha = _toast_timer / 0.5 if _toast_timer < 0.5 else 1.0
+			toast_label.modulate.a = alpha
+			if toast_panel != null:
+				toast_panel.modulate.a = alpha
+
+	if menu_root != null and menu_root.visible:
+		for pt in _menu_particles:
+			var rect: ColorRect = pt["node"] as ColorRect
+			var ay: float = float(pt["y"]) - float(pt["speed"]) * dt
+			if ay < -0.02:
+				ay = 1.02
+			pt["y"] = ay
+			var ax: float = float(pt["base_x"]) + sin(_ui_time * float(pt["sway_spd"]) + float(pt["phase"])) * 0.012
+			rect.anchor_left = ax
+			rect.anchor_right = ax
+			rect.anchor_top = ay
+			rect.anchor_bottom = ay
+			var pulse: float = 0.55 + 0.45 * sin(_ui_time * 1.8 + float(pt["phase"]))
+			rect.modulate.a = float(pt["alpha"]) * pulse
+
+	if hud_root != null and hud_root.visible and hp_bar != null:
+		var hp_ratio: float = hp_bar.value / maxf(1.0, hp_bar.max_value)
+		if hp_ratio > 0.0 and hp_ratio < 0.25:
+			var p_val: float = 0.72 + 0.28 * (0.5 + 0.5 * sin(_ui_time * 7.5))
+			hp_bar.modulate = Color(1.0, p_val, p_val, 1.0)
+		else:
+			hp_bar.modulate = Color.WHITE
+
+	# Floating cursor item preview & continuous right-click stack splitting
+	if is_inventory_open() and _last_player_ref != null and cursor_preview != null:
+		var has_cur: bool = _last_player_ref.inventory.has_cursor_item()
+		cursor_preview.visible = has_cur
+		if has_cur:
+			cursor_preview.position = hud_root.get_viewport().get_mouse_position() - Vector2(14.0, 14.0)
+	elif cursor_preview != null:
+		cursor_preview.visible = false
+
+	if is_inventory_open() and _rmb_hold_slot >= 0:
+		if Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			_rmb_hold_timer -= dt
+			if _rmb_hold_timer <= 0.0:
+				inv_take_one_requested.emit(_rmb_hold_slot)
+				_rmb_hold_interval = maxf(0.035, _rmb_hold_interval * 0.85)
+				_rmb_hold_timer = _rmb_hold_interval
+		else:
+			_rmb_hold_slot = -1
+
+
+func _init_buff_icons() -> void:
+	var bard_tex: Texture2D = ArtLoader.load_texture("res://assets/ui/buff_bard.png")
+	_buff_icons["bard"] = bard_tex if bard_tex != null else _build_buff_icon("bard")
+	var stealth_tex: Texture2D = ArtLoader.load_texture("res://assets/ui/buff_stealth.png")
+	_buff_icons["stealth"] = stealth_tex if stealth_tex != null else _build_buff_icon("stealth")
+
+
+func _build_buff_icon(buff_id: String) -> Texture2D:
+	var img: Image = Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var dark: Color = Color(0.08, 0.06, 0.12, 1.0)
+	if buff_id == "bard":
+		var gold: Color = Color(1.0, 0.78, 0.20, 1.0)
+		var bright: Color = Color(1.0, 0.94, 0.58, 1.0)
+		for y in range(4, 13):
+			img.set_pixel(6, y, dark)
+			img.set_pixel(7, y, gold)
+			img.set_pixel(8, y, dark)
+		for x in range(7, 13):
+			img.set_pixel(x, 3, gold)
+			img.set_pixel(x, 4, bright)
+		img.set_pixel(11, 5, gold)
+		img.set_pixel(12, 5, gold)
+		for y in range(10, 14):
+			for x in range(3, 8):
+				img.set_pixel(x, y, gold if (x > 3 and y > 10) else dark)
+		img.set_pixel(5, 11, bright)
+	else:
+		var vio: Color = Color(0.68, 0.36, 1.0, 1.0)
+		var pale: Color = Color(0.90, 0.72, 1.0, 1.0)
+		for x in range(3, 13):
+			img.set_pixel(x, 7, dark)
+			img.set_pixel(x, 8, vio)
+			img.set_pixel(x, 9, dark)
+		for x in range(5, 11):
+			img.set_pixel(x, 6, vio)
+			img.set_pixel(x, 10, vio)
+		img.set_pixel(7, 8, pale)
+		img.set_pixel(8, 8, pale)
+		img.set_pixel(8, 7, Color(0.98, 0.92, 1.0, 1.0))
+	return ImageTexture.create_from_image(img)
+
+
+func _update_buff_bar(player: PlayerEntity) -> void:
+	if buff_bar_row == null or player == null:
+		return
+	var active: Array[Dictionary] = []
+	if player.bard_buff_timer > 0.0:
+		var sec_b: int = maxi(1, int(ceilf(player.bard_buff_timer)))
+		active.append({
+			"id": "bard",
+			"name": "Acorde Voltaico",
+			"desc": "+25% de dano e +8 de regeneração de energia por segundo.",
+			"secs": sec_b,
+			"border": Color(1.0, 0.78, 0.22, 0.95)
+		})
+	if player.stealth_timer > 0.0:
+		var sec_s: int = maxi(1, int(ceilf(player.stealth_timer)))
+		active.append({
+			"id": "stealth",
+			"name": "Furtividade",
+			"desc": "Próximo ataque causa Golpe Furtivo crítico (+60% de dano).",
+			"secs": sec_s,
+			"border": Color(0.72, 0.42, 1.0, 0.95)
+		})
+
+	var sig_parts: Array[String] = []
+	for b in active:
+		sig_parts.append("%s:%d" % [str(b["id"]), int(b["secs"])])
+	var sig: String = "|".join(sig_parts)
+	if sig == _last_buff_sig:
+		return
+	_last_buff_sig = sig
+
+	for child in buff_bar_row.get_children():
+		child.queue_free()
+
+	for b in active:
+		var bid: String = str(b["id"])
+		var secs: int = int(b["secs"])
+		var b_border: Color = b["border"] as Color
+		var card: PanelContainer = PanelContainer.new()
+		card.custom_minimum_size = Vector2(30, 30)
+		card.mouse_filter = Control.MOUSE_FILTER_STOP
+		card.add_theme_stylebox_override("panel", UiThemeFactory.make_slot_style(Color(0.06, 0.09, 0.16, 0.92), b_border, 1, 5, 2))
+		card.tooltip_text = "%s (%ds)\n%s" % [str(b["name"]), secs, str(b["desc"])]
+
+		var holder: Control = Control.new()
+		holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card.add_child(holder)
+
+		var tex_r: TextureRect = TextureRect.new()
+		tex_r.texture = _buff_icons.get(bid, null) as Texture2D
+		tex_r.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		tex_r.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tex_r.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tex_r.set_anchors_preset(Control.PRESET_FULL_RECT)
+		tex_r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(tex_r)
+
+		var tl: Label = Label.new()
+		tl.text = "%ds" % secs
+		tl.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		tl.offset_left = -26
+		tl.offset_top = -12
+		tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		tl.add_theme_font_size_override("font_size", 9)
+		tl.add_theme_color_override("font_color", Color.WHITE)
+		tl.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
+		tl.add_theme_constant_override("outline_size", 2)
+		tl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		holder.add_child(tl)
+
+		buff_bar_row.add_child(card)
 
 
 func _create_modern_theme() -> Theme:
-	var th: Theme = Theme.new()
-	var btn_n: StyleBoxFlat = _make_style(Color(0.11, 0.14, 0.22, 0.94), Color(0.24, 0.34, 0.50, 0.85), 6, 1, 8)
-	var btn_h: StyleBoxFlat = _make_style(Color(0.15, 0.22, 0.34, 0.98), Color(0.0, 0.88, 1.0, 0.95), 6, 1, 8)
-	var btn_p: StyleBoxFlat = _make_style(Color(0.08, 0.12, 0.20, 1.0), Color(1.0, 0.72, 0.18, 0.95), 6, 1, 8)
-	var btn_d: StyleBoxFlat = _make_style(Color(0.07, 0.08, 0.13, 0.70), Color(0.16, 0.18, 0.26, 0.55), 6, 1, 8)
-	th.set_stylebox("normal", "Button", btn_n)
-	th.set_stylebox("hover", "Button", btn_h)
-	th.set_stylebox("pressed", "Button", btn_p)
-	th.set_stylebox("disabled", "Button", btn_d)
-	th.set_color("font_color", "Button", Color(0.92, 0.96, 1.0))
-	th.set_color("font_hover_color", "Button", Color(0.55, 0.98, 1.0))
-	th.set_color("font_disabled_color", "Button", Color(0.45, 0.50, 0.60))
+	return UiThemeFactory.create_theme()
 
-	var le_st: StyleBoxFlat = _make_style(Color(0.06, 0.08, 0.14, 0.95), Color(0.22, 0.36, 0.52, 0.9), 6, 1, 6)
-	th.set_stylebox("normal", "LineEdit", le_st)
-	th.set_stylebox("focus", "LineEdit", _make_style(Color(0.07, 0.10, 0.17, 1.0), Color(0.0, 0.88, 1.0, 1.0), 6, 1, 6))
-	return th
+
+func _init_shared_styles() -> void:
+	_slot_style_normal = UiThemeFactory.make_slot_style(
+		Color(0.055, 0.075, 0.135, 0.90),
+		Color(0.19, 0.29, 0.44, 0.85),
+		1, 6, 5
+	)
+	_slot_style_hotbar = UiThemeFactory.make_slot_style(
+		Color(0.075, 0.105, 0.185, 0.94),
+		Color(0.26, 0.42, 0.62, 0.90),
+		1, 6, 5
+	)
+	_slot_style_hover = UiThemeFactory.make_slot_style(
+		Color(0.11, 0.18, 0.29, 0.98),
+		Color(0.30, 0.90, 1.0, 0.95),
+		1, 6, 5
+	)
+	_slot_style_selected = UiThemeFactory.make_slot_style(
+		Color(0.08, 0.22, 0.34, 1.0),
+		Color(0.0, 0.92, 1.0, 1.0),
+		2, 6, 5
+	)
+	_slot_tier_styles.clear()
+	for t in range(5):
+		var tc: Color = UiThemeFactory.get_tier_color(t)
+		var st: StyleBoxFlat = UiThemeFactory.make_slot_style(
+			Color(0.065, 0.088, 0.155, 0.93),
+			Color(tc.r, tc.g, tc.b, 0.72 if t > 0 else 0.45),
+			1, 6, 5
+		)
+		_slot_tier_styles[t] = st
+
+	_craft_ready_normal = UiThemeFactory.make_style(
+		Color(0.08, 0.16, 0.24, 0.95),
+		Color(0.0, 0.82, 0.96, 0.80),
+		6, 1, 7
+	)
+	_craft_ready_hover = UiThemeFactory.make_style(
+		Color(0.11, 0.24, 0.36, 0.99),
+		Color(1.0, 0.76, 0.22, 0.95),
+		6, 1, 7
+	)
+	_attr_ready_normal = UiThemeFactory.make_style(
+		Color(0.16, 0.13, 0.06, 0.96),
+		Color(1.0, 0.72, 0.18, 0.92),
+		6, 1, 6
+	)
+	_attr_ready_hover = UiThemeFactory.make_style(
+		Color(0.24, 0.19, 0.08, 1.0),
+		Color(1.0, 0.86, 0.42, 1.0),
+		6, 1, 6
+	)
+
+	_boss_card_phase1 = UiThemeFactory.make_card_style(Color(1.0, 0.67, 0.0, 0.88), 0.90, 10, 10)
+	_boss_card_phase2 = UiThemeFactory.make_card_style(Color(1.0, 0.23, 0.36, 0.92), 0.92, 10, 10)
+	_boss_card_stagger = UiThemeFactory.make_card_style(Color(0.0, 0.90, 1.0, 0.95), 0.92, 10, 10)
 
 
 func _make_style(bg: Color, border: Color, radius: int = 8, bw: int = 1, pad: int = 10, shadow: int = 0) -> StyleBoxFlat:
-	var sb: StyleBoxFlat = StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(radius)
-	sb.set_content_margin_all(pad)
-	if shadow > 0:
-		sb.shadow_color = Color(0.0, 0.0, 0.0, 0.45)
-		sb.shadow_size = shadow
-	return sb
+	return UiThemeFactory.make_style(bg, border, radius, bw, pad, shadow)
 
 
 func _build_menu() -> void:
@@ -183,18 +431,55 @@ func _build_menu() -> void:
 	menu_root.theme = ui_theme
 	add_child(menu_root)
 
-	var bg: ColorRect = ColorRect.new()
+	var bg: TextureRect = TextureRect.new()
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.color = Color(0.045, 0.05, 0.095, 0.97)
+	bg.texture = UiThemeFactory.make_menu_backdrop_texture()
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	bg.stretch_mode = TextureRect.STRETCH_SCALE
 	menu_root.add_child(bg)
+
+	# 14 lightweight ambient floating particles (Neo-Cyan / Amber)
+	_menu_particles.clear()
+	var pt_layer: Control = Control.new()
+	pt_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	pt_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	menu_root.add_child(pt_layer)
+	for i in range(14):
+		var sz: float = 2.0 if (i % 3 != 0) else 3.0
+		var ax: float = fmod(0.07 + float(i) * 0.068, 0.94) + 0.03
+		var ay: float = fmod(0.11 + float(i) * 0.19, 0.95)
+		var is_amber: bool = (i % 4 == 0)
+		var dot: ColorRect = ColorRect.new()
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		dot.color = UiThemeFactory.AMBER_VOLTAIC if is_amber else UiThemeFactory.NEO_CYAN
+		dot.anchor_left = ax
+		dot.anchor_right = ax
+		dot.anchor_top = ay
+		dot.anchor_bottom = ay
+		dot.offset_left = -sz * 0.5
+		dot.offset_right = sz * 0.5
+		dot.offset_top = -sz * 0.5
+		dot.offset_bottom = sz * 0.5
+		var base_alpha: float = 0.22 if is_amber else 0.28
+		dot.modulate.a = base_alpha
+		pt_layer.add_child(dot)
+		_menu_particles.append({
+			"node": dot,
+			"base_x": ax,
+			"y": ay,
+			"speed": 0.025 + float(i % 5) * 0.008,
+			"sway_spd": 0.8 + float(i % 4) * 0.35,
+			"phase": float(i) * 1.37,
+			"alpha": base_alpha
+		})
 
 	var center: CenterContainer = CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
 	menu_root.add_child(center)
 
 	var panel: PanelContainer = PanelContainer.new()
-	panel.custom_minimum_size = Vector2(360, 0)
-	panel.add_theme_stylebox_override("panel", _make_style(Color(0.07, 0.09, 0.15, 0.96), Color(0.0, 0.78, 0.95, 0.85), 10, 2, 20, 12))
+	panel.custom_minimum_size = Vector2(400, 0)
+	panel.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.0, 0.85, 1.0, 0.85), 0.95, 12, 22))
 	center.add_child(panel)
 
 	var vbox: VBoxContainer = VBoxContainer.new()
@@ -204,26 +489,68 @@ func _build_menu() -> void:
 	var title: Label = Label.new()
 	title.text = "NEODEEP"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 34)
-	title.add_theme_color_override("font_color", Color(0.0, 0.92, 1.0))
+	title.add_theme_font_size_override("font_size", 38)
+	title.add_theme_color_override("font_color", Color(0.0, 0.925, 1.0))
+	title.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
+	title.add_theme_constant_override("outline_size", 4)
 	vbox.add_child(title)
 
 	var sub: Label = Label.new()
 	sub.text = "Sandbox 2D • Exploração, Base Viva & Chefes"
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_font_size_override("font_size", 12)
-	sub.add_theme_color_override("font_color", Color(0.72, 0.80, 0.92))
+	sub.add_theme_color_override("font_color", Color(0.72, 0.82, 0.94))
 	vbox.add_child(sub)
+
+	vbox.add_child(HSeparator.new())
+
+	var pri_styles: Dictionary = UiThemeFactory.make_primary_button_styles()
 
 	continue_btn = Button.new()
 	continue_btn.text = "Continuar Mundo Salvo"
+	continue_btn.add_theme_stylebox_override("normal", pri_styles["normal"] as StyleBoxFlat)
+	continue_btn.add_theme_stylebox_override("hover", pri_styles["hover"] as StyleBoxFlat)
+	continue_btn.add_theme_stylebox_override("pressed", pri_styles["pressed"] as StyleBoxFlat)
 	continue_btn.pressed.connect(func() -> void: continue_requested.emit())
 	vbox.add_child(continue_btn)
+
+	var seed_row: HBoxContainer = HBoxContainer.new()
+	seed_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(seed_row)
+
+	var seed_lbl: Label = Label.new()
+	seed_lbl.text = "Seed"
+	seed_lbl.add_theme_font_size_override("font_size", 12)
+	seed_lbl.add_theme_color_override("font_color", Color(0.68, 0.78, 0.92))
+	seed_row.add_child(seed_lbl)
 
 	seed_input = LineEdit.new()
 	seed_input.text = "2026"
 	seed_input.placeholder_text = "Seed do Mundo"
-	vbox.add_child(seed_input)
+	seed_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	seed_row.add_child(seed_input)
+
+	var wt_row: HBoxContainer = HBoxContainer.new()
+	wt_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(wt_row)
+
+	var wt_lbl: Label = Label.new()
+	wt_lbl.text = "Mundo"
+	wt_lbl.add_theme_font_size_override("font_size", 12)
+	wt_lbl.add_theme_color_override("font_color", Color(0.68, 0.78, 0.92))
+	wt_row.add_child(wt_lbl)
+
+	world_type_option = OptionButton.new()
+	world_type_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var default_wt_idx: int = 1
+	for idx_wt in range(EnemyManager.WORLD_TYPE_ORDER.size()):
+		var wt_id: String = EnemyManager.WORLD_TYPE_ORDER[idx_wt]
+		world_type_option.add_item(str(EnemyManager.WORLD_TYPE_LABELS.get(wt_id, wt_id)), idx_wt)
+		world_type_option.set_item_metadata(idx_wt, wt_id)
+		if wt_id == "standard":
+			default_wt_idx = idx_wt
+	world_type_option.select(default_wt_idx)
+	wt_row.add_child(world_type_option)
 
 	flat_world_check = CheckBox.new()
 	flat_world_check.text = "Mundo Plano (Dev)"
@@ -233,15 +560,31 @@ func _build_menu() -> void:
 
 	var solo_btn: Button = Button.new()
 	solo_btn.text = "Novo Mundo Solo"
-	solo_btn.pressed.connect(func() -> void: solo_requested.emit(_parse_seed(), _is_flat_world_checked()))
+	solo_btn.add_theme_stylebox_override("normal", pri_styles["normal"] as StyleBoxFlat)
+	solo_btn.add_theme_stylebox_override("hover", pri_styles["hover"] as StyleBoxFlat)
+	solo_btn.add_theme_stylebox_override("pressed", pri_styles["pressed"] as StyleBoxFlat)
+	solo_btn.pressed.connect(func() -> void: solo_requested.emit(_parse_seed(), _is_flat_world_checked(), _get_selected_world_type()))
 	vbox.add_child(solo_btn)
 
-	var sep: HSeparator = HSeparator.new()
-	vbox.add_child(sep)
+	# Sub-card Co-op
+	var coop_card: PanelContainer = PanelContainer.new()
+	coop_card.add_theme_stylebox_override("panel", _make_style(Color(0.045, 0.06, 0.11, 0.88), Color(0.20, 0.34, 0.50, 0.70), 8, 1, 10))
+	vbox.add_child(coop_card)
+
+	var coop_vb: VBoxContainer = VBoxContainer.new()
+	coop_vb.add_theme_constant_override("separation", 8)
+	coop_card.add_child(coop_vb)
+
+	var coop_hdr: Label = Label.new()
+	coop_hdr.text = "MULTIJOGADOR CO-OP (ENET / P2P)"
+	coop_hdr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	coop_hdr.add_theme_font_size_override("font_size", 11)
+	coop_hdr.add_theme_color_override("font_color", Color(0.55, 0.90, 1.0))
+	coop_vb.add_child(coop_hdr)
 
 	var coop_row: HBoxContainer = HBoxContainer.new()
 	coop_row.add_theme_constant_override("separation", 6)
-	vbox.add_child(coop_row)
+	coop_vb.add_child(coop_row)
 
 	ip_input = LineEdit.new()
 	ip_input.text = "127.0.0.1"
@@ -255,13 +598,19 @@ func _build_menu() -> void:
 	port_input.custom_minimum_size = Vector2(72, 0)
 	coop_row.add_child(port_input)
 
+	var coop_btns: HBoxContainer = HBoxContainer.new()
+	coop_btns.add_theme_constant_override("separation", 8)
+	coop_vb.add_child(coop_btns)
+
 	var host_btn: Button = Button.new()
 	host_btn.text = "Hospedar Co-op"
-	host_btn.pressed.connect(func() -> void: host_requested.emit(_parse_seed(), _parse_port(), _is_flat_world_checked()))
-	vbox.add_child(host_btn)
+	host_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	host_btn.pressed.connect(func() -> void: host_requested.emit(_parse_seed(), _parse_port(), _is_flat_world_checked(), _get_selected_world_type()))
+	coop_btns.add_child(host_btn)
 
 	var join_btn: Button = Button.new()
 	join_btn.text = "Entrar Co-op"
+	join_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_btn.pressed.connect(func() -> void:
 		var raw_target: String = ip_input.text.strip_edges()
 		if raw_target.to_upper().begins_with("NEO-"):
@@ -273,13 +622,21 @@ func _build_menu() -> void:
 		else:
 			join_requested.emit(raw_target, _parse_port())
 	)
-	vbox.add_child(join_btn)
+	coop_btns.add_child(join_btn)
 
 	status_label = Label.new()
 	status_label.text = ""
 	status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	status_label.add_theme_font_size_override("font_size", 11)
 	status_label.add_theme_color_override("font_color", Color(1.0, 0.45, 0.45))
 	vbox.add_child(status_label)
+
+	var footer: Label = Label.new()
+	footer.text = "v1.0-rc • OpenGL 3 • Code-First"
+	footer.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	footer.add_theme_font_size_override("font_size", 10)
+	footer.add_theme_color_override("font_color", Color(0.46, 0.56, 0.70, 0.85))
+	vbox.add_child(footer)
 
 
 func _build_hud() -> void:
@@ -289,69 +646,98 @@ func _build_hud() -> void:
 	hud_root.theme = ui_theme
 	add_child(hud_root)
 
-	# Top-left bars (HP / Stamina / Energy) + Clock
+	# Top-left status card (HP / Stamina / Energy) + gated Clock/Location + Buff bar below
+	var top_left_col: VBoxContainer = VBoxContainer.new()
+	top_left_col.position = Vector2(12, 12)
+	top_left_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_left_col.add_theme_constant_override("separation", 6)
+	hud_root.add_child(top_left_col)
+
 	var bars_panel: PanelContainer = PanelContainer.new()
-	bars_panel.position = Vector2(12, 12)
 	bars_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bars_panel.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.06, 0.11, 0.78), Color(0.18, 0.28, 0.42, 0.65), 8, 1, 8))
-	hud_root.add_child(bars_panel)
+	bars_panel.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.18, 0.34, 0.52, 0.72), 0.82, 10, 10))
+	top_left_col.add_child(bars_panel)
 
 	var bars_box: VBoxContainer = VBoxContainer.new()
-	bars_box.custom_minimum_size = Vector2(214, 0)
-	bars_box.add_theme_constant_override("separation", 4)
+	bars_box.custom_minimum_size = Vector2(228, 0)
+	bars_box.add_theme_constant_override("separation", 5)
 	bars_panel.add_child(bars_box)
 
-	hp_bar = _make_bar(Color(0.88, 0.22, 0.34))
-	hp_bar.custom_minimum_size = Vector2(214, 18)
+	hp_bar = _make_bar(Color(0.92, 0.21, 0.34))
+	hp_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hp_bar.custom_minimum_size = Vector2(204, 18)
 	hp_value_label = _attach_bar_label(hp_bar)
-	stamina_bar = _make_bar(Color(0.18, 0.82, 0.42))
-	stamina_bar.custom_minimum_size = Vector2(214, 18)
+	bars_box.add_child(_wrap_bar_row("hp", hp_bar))
+
+	stamina_bar = _make_bar(Color(0.12, 0.84, 0.44))
+	stamina_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	stamina_bar.custom_minimum_size = Vector2(204, 18)
 	stamina_value_label = _attach_bar_label(stamina_bar)
-	energy_bar = _make_bar(Color(0.0, 0.82, 1.0))
-	energy_bar.custom_minimum_size = Vector2(214, 18)
+	bars_box.add_child(_wrap_bar_row("stamina", stamina_bar))
+
+	energy_bar = _make_bar(Color(0.0, 0.84, 1.0))
+	energy_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	energy_bar.custom_minimum_size = Vector2(204, 18)
 	energy_value_label = _attach_bar_label(energy_bar)
-	bars_box.add_child(hp_bar)
-	bars_box.add_child(stamina_bar)
-	bars_box.add_child(energy_bar)
+	bars_box.add_child(_wrap_bar_row("energy", energy_bar))
 
 	clock_label = Label.new()
 	clock_label.text = ""
 	clock_label.visible = false
 	clock_label.add_theme_font_size_override("font_size", 11)
-	clock_label.add_theme_color_override("font_color", Color(0.88, 0.94, 1.0))
+	clock_label.add_theme_color_override("font_color", Color(0.75, 0.94, 1.0))
+	clock_label.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
+	clock_label.add_theme_constant_override("outline_size", 2)
 	bars_box.add_child(clock_label)
+
+	buff_bar_row = HBoxContainer.new()
+	buff_bar_row.name = "BuffBarRow"
+	buff_bar_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	buff_bar_row.add_theme_constant_override("separation", 6)
+	top_left_col.add_child(buff_bar_row)
+	_init_buff_icons()
 
 	# Top-center Boss Health & Poise Bar
 	boss_panel = VBoxContainer.new()
 	boss_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	boss_panel.offset_left = -220
+	boss_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	boss_panel.offset_top = 12
-	boss_panel.offset_right = 220
-	boss_panel.offset_bottom = 66
-	boss_panel.add_theme_constant_override("separation", 3)
 	boss_panel.visible = false
+	boss_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(boss_panel)
+
+	boss_card = PanelContainer.new()
+	boss_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	boss_card.add_theme_stylebox_override("panel", _boss_card_phase1)
+	boss_panel.add_child(boss_card)
+
+	var boss_vb: VBoxContainer = VBoxContainer.new()
+	boss_vb.add_theme_constant_override("separation", 4)
+	boss_card.add_child(boss_vb)
 
 	boss_name_label = Label.new()
 	boss_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	boss_name_label.add_theme_color_override("font_color", Color(1.0, 0.78, 0.35))
-	boss_panel.add_child(boss_name_label)
+	boss_name_label.add_theme_font_size_override("font_size", 14)
+	boss_name_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.38))
+	boss_name_label.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
+	boss_name_label.add_theme_constant_override("outline_size", 2)
+	boss_vb.add_child(boss_name_label)
 
-	boss_hp_bar = _make_bar(Color(0.88, 0.16, 0.28))
-	boss_hp_bar.custom_minimum_size = Vector2(440, 14)
-	boss_panel.add_child(boss_hp_bar)
+	boss_hp_bar = _make_bar(Color(0.90, 0.16, 0.28))
+	boss_hp_bar.custom_minimum_size = Vector2(450, 16)
+	boss_vb.add_child(boss_hp_bar)
 
 	boss_poise_bar = _make_bar(Color(1.0, 0.67, 0.0))
-	boss_poise_bar.custom_minimum_size = Vector2(440, 6)
-	boss_panel.add_child(boss_poise_bar)
+	boss_poise_bar.custom_minimum_size = Vector2(450, 7)
+	boss_vb.add_child(boss_poise_bar)
 
-	# Top-right actions bar (ONLY shown when inventory is open; grows cleanly leftwards so never clips!)
+	# Top-right actions bar (ONLY shown when inventory is open; grows cleanly leftwards)
 	top_right_actions = HBoxContainer.new()
 	top_right_actions.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	top_right_actions.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	top_right_actions.offset_right = -14
-	top_right_actions.offset_top = 10
-	top_right_actions.offset_bottom = 42
+	top_right_actions.offset_top = 12
+	top_right_actions.offset_bottom = 44
 	top_right_actions.alignment = BoxContainer.ALIGNMENT_END
 	top_right_actions.add_theme_constant_override("separation", 6)
 	top_right_actions.visible = false
@@ -382,27 +768,46 @@ func _build_hud() -> void:
 	exit_btn.pressed.connect(func() -> void: quit_to_menu_requested.emit())
 	top_right_actions.add_child(exit_btn)
 
-	# Discreet feedback toast above hotbar
+	# Discreet feedback toast pill above hotbar
+	toast_panel = PanelContainer.new()
+	toast_panel.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	toast_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	toast_panel.offset_top = -126
+	toast_panel.offset_bottom = -96
+	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_panel.add_theme_stylebox_override("panel", _make_style(Color(0.04, 0.06, 0.11, 0.90), Color(0.0, 0.88, 1.0, 0.88), 14, 1, 8, 6))
+	toast_panel.visible = false
+	hud_root.add_child(toast_panel)
+
 	toast_label = Label.new()
-	toast_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	toast_label.offset_left = -260
-	toast_label.offset_top = -102
-	toast_label.offset_right = 260
-	toast_label.offset_bottom = -76
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast_label.add_theme_color_override("font_color", Color(0.50, 0.95, 1.0))
-	toast_label.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.09))
+	toast_label.add_theme_font_size_override("font_size", 12)
+	toast_label.add_theme_color_override("font_color", Color(0.62, 0.96, 1.0))
+	toast_label.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
 	toast_label.add_theme_constant_override("outline_size", 2)
 	toast_label.visible = false
-	hud_root.add_child(toast_label)
+	toast_panel.add_child(toast_label)
+
+	# Active hotbar item name label directly above hotbar
+	hotbar_item_label = Label.new()
+	hotbar_item_label.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	hotbar_item_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	hotbar_item_label.offset_top = -90
+	hotbar_item_label.offset_bottom = -72
+	hotbar_item_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hotbar_item_label.add_theme_font_size_override("font_size", 12)
+	hotbar_item_label.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
+	hotbar_item_label.add_theme_constant_override("outline_size", 2)
+	hotbar_item_label.visible = false
+	hud_root.add_child(hotbar_item_label)
 
 	# Bottom-center 9-slot Hotbar
 	var hotbar_wrap: PanelContainer = PanelContainer.new()
 	hotbar_wrap.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
 	hotbar_wrap.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	hotbar_wrap.offset_top = -66
+	hotbar_wrap.offset_top = -68
 	hotbar_wrap.offset_bottom = -12
-	hotbar_wrap.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.06, 0.11, 0.86), Color(0.18, 0.30, 0.44, 0.8), 10, 1, 6))
+	hotbar_wrap.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.0, 0.78, 0.95, 0.72), 0.88, 10, 6))
 	hud_root.add_child(hotbar_wrap)
 
 	var center_bottom: HBoxContainer = HBoxContainer.new()
@@ -413,16 +818,16 @@ func _build_hud() -> void:
 	slot_buttons.clear()
 	for i in range(Inventory.HOTBAR_SIZE):
 		var idx: int = i
-		var btn: Button = _make_slot_button(Vector2(48, 44))
+		var btn: Button = _make_slot_button(Vector2(48, 46), str(i + 1))
 		btn.pressed.connect(func() -> void: slot_selected.emit(idx))
 		center_bottom.add_child(btn)
 		slot_buttons.append(btn)
 
 	# Interactive F3 debug panel
 	debug_panel = PanelContainer.new()
-	debug_panel.position = Vector2(12, 114)
+	debug_panel.position = Vector2(12, 118)
 	debug_panel.visible = false
-	debug_panel.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.06, 0.11, 0.90), Color(0.0, 0.72, 0.88, 0.75), 8, 1, 8))
+	debug_panel.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.0, 0.76, 0.92, 0.78), 0.90, 8, 8))
 	hud_root.add_child(debug_panel)
 
 	var dbg_vbox: VBoxContainer = VBoxContainer.new()
@@ -469,111 +874,88 @@ func _build_hud() -> void:
 		dbg_grid.add_child(b)
 
 
+func _wrap_bar_row(icon_key: String, bar: ProgressBar) -> HBoxContainer:
+	var row: HBoxContainer = HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 6)
+
+	var ic: TextureRect = TextureRect.new()
+	ic.texture = _hud_icons.get(icon_key, null) as Texture2D
+	ic.custom_minimum_size = Vector2(14, 14)
+	ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	ic.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_child(ic)
+	row.add_child(bar)
+	return row
+
+
 func _build_slot_placeholders() -> void:
-	_slot_placeholders.clear()
-	var col: Color = Color(0.75, 0.88, 1.0, 0.45)
-
-	var make_tex: Callable = func(pixels: Array[Vector2i]) -> Texture2D:
-		var img: Image = Image.create(16, 16, false, Image.FORMAT_RGBA8)
-		img.fill(Color(0, 0, 0, 0))
-		for pt in pixels:
-			if pt.x >= 0 and pt.x < 16 and pt.y >= 0 and pt.y < 16:
-				img.set_pixel(pt.x, pt.y, col)
-		return ImageTexture.create_from_image(img)
-
-	# Helmet silhouette
-	var head_px: Array[Vector2i] = []
-	for x in range(4, 12):
-		head_px.append(Vector2i(x, 3))
-		head_px.append(Vector2i(x, 4))
-	for y in range(5, 11):
-		head_px.append(Vector2i(3, y))
-		head_px.append(Vector2i(4, y))
-		head_px.append(Vector2i(11, y))
-		head_px.append(Vector2i(12, y))
-		if y <= 6:
-			for x in range(5, 11):
-				head_px.append(Vector2i(x, y))
-	for x in range(4, 12):
-		head_px.append(Vector2i(x, 11))
-	_slot_placeholders["head"] = make_tex.call(head_px)
-
-	# Chestplate silhouette
-	var body_px: Array[Vector2i] = []
-	for y in range(3, 13):
-		var x0: int = 2 if y <= 6 else 4
-		var x1: int = 14 if y <= 6 else 12
-		for x in range(x0, x1):
-			if y == 3 and (x == 7 or x == 8):
-				continue
-			body_px.append(Vector2i(x, y))
-	_slot_placeholders["body"] = make_tex.call(body_px)
-
-	# Greaves silhouette
-	var legs_px: Array[Vector2i] = []
-	for y in range(3, 13):
-		for x in [4, 5, 6, 9, 10, 11]:
-			legs_px.append(Vector2i(x, y))
-		if y <= 5:
-			legs_px.append(Vector2i(7, y))
-			legs_px.append(Vector2i(8, y))
-	for x in [3, 12]:
-		legs_px.append(Vector2i(x, 12))
-	_slot_placeholders["legs"] = make_tex.call(legs_px)
-
-	# Accessory ring/pendant silhouette
-	var acc_px: Array[Vector2i] = []
-	for x in range(6, 10):
-		acc_px.append(Vector2i(x, 3))
-		acc_px.append(Vector2i(x, 4))
-		acc_px.append(Vector2i(x, 12))
-	for y in range(5, 12):
-		acc_px.append(Vector2i(4, y))
-		acc_px.append(Vector2i(5, y))
-		acc_px.append(Vector2i(10, y))
-		acc_px.append(Vector2i(11, y))
-	acc_px.append(Vector2i(7, 2))
-	acc_px.append(Vector2i(8, 2))
-	_slot_placeholders["accessory"] = make_tex.call(acc_px)
+	_slot_placeholders = UiThemeFactory.build_slot_placeholders()
 
 
-func _make_equip_slot_button() -> Button:
+func _make_equip_slot_button(sz: Vector2 = Vector2(48, 48)) -> Button:
 	var btn: Button = Button.new()
-	btn.custom_minimum_size = Vector2(46, 46)
+	btn.custom_minimum_size = sz
 	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
 	btn.expand_icon = true
+	btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	btn.clip_text = true
 	btn.text = ""
+	btn.add_theme_stylebox_override("normal", _slot_style_normal)
+	btn.add_theme_stylebox_override("hover", _slot_style_hover)
+	btn.add_theme_stylebox_override("pressed", _slot_style_selected)
 	return btn
 
 
 func _build_inventory_panel() -> void:
-	# Screen-relative transparent container (NO opaque backdrop covering the world)
+	# Screen-relative transparent container (MUST remain Control, NOT PanelContainer)
 	inventory_panel = Control.new()
 	inventory_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
 	inventory_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	inventory_panel.visible = false
 	hud_root.add_child(inventory_panel)
 
-	# TOP-LEFT OF SCREEN: Inventory & Hotbar (9x4) + wrapped detail + contextual Base/NPC buttons
+	# TOP-LEFT OF SCREEN: Card containing Inventory & Hotbar (9x4) + detail + contextual actions
+	var inv_card: PanelContainer = PanelContainer.new()
+	inv_card.anchor_left = 0.0
+	inv_card.anchor_top = 0.0
+	inv_card.offset_left = 12
+	inv_card.offset_top = 104
+	inv_card.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.0, 0.78, 0.95, 0.72), 0.84, 10, 10))
+	inventory_panel.add_child(inv_card)
+
 	var top_left_box: VBoxContainer = VBoxContainer.new()
-	top_left_box.anchor_left = 0.0
-	top_left_box.anchor_top = 0.0
-	top_left_box.offset_left = 12
-	top_left_box.offset_top = 92
-	top_left_box.custom_minimum_size = Vector2(436, 0)
-	top_left_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_left_box.custom_minimum_size = Vector2(446, 0)
 	top_left_box.add_theme_constant_override("separation", 6)
-	inventory_panel.add_child(top_left_box)
+	inv_card.add_child(top_left_box)
+
+	var inv_hdr: HBoxContainer = HBoxContainer.new()
+	inv_hdr.add_theme_constant_override("separation", 8)
+	top_left_box.add_child(inv_hdr)
 
 	var inv_title: Label = Label.new()
 	inv_title.text = "INVENTÁRIO & HOTBAR"
 	inv_title.add_theme_font_size_override("font_size", 12)
 	inv_title.add_theme_color_override("font_color", Color(0.0, 0.92, 1.0))
-	inv_title.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.09))
+	inv_title.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
 	inv_title.add_theme_constant_override("outline_size", 2)
-	top_left_box.add_child(inv_title)
+	inv_hdr.add_child(inv_title)
+
+	inv_count_label = Label.new()
+	inv_count_label.text = "0/36"
+	inv_count_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	inv_count_label.add_theme_font_size_override("font_size", 11)
+	inv_count_label.add_theme_color_override("font_color", Color(0.65, 0.82, 0.96))
+	inv_hdr.add_child(inv_count_label)
+
+	var inv_hint: Label = Label.new()
+	inv_hint.text = "[Tab] Fechar"
+	inv_hint.add_theme_font_size_override("font_size", 10)
+	inv_hint.add_theme_color_override("font_color", Color(0.54, 0.66, 0.82))
+	inv_hdr.add_child(inv_hint)
 
 	var grid: GridContainer = GridContainer.new()
 	grid.columns = 9
@@ -584,26 +966,45 @@ func _build_inventory_panel() -> void:
 	inv_slot_buttons.clear()
 	for i in range(Inventory.TOTAL_SLOTS):
 		var idx: int = i
-		var btn: Button = _make_slot_button(Vector2(44, 42))
-		btn.pressed.connect(func() -> void: _on_inventory_slot_clicked(idx))
+		var key_hint: String = str(i + 1) if i < Inventory.HOTBAR_SIZE else ""
+		var btn: Button = _make_slot_button(Vector2(46, 46), key_hint)
+		btn.gui_input.connect(func(ev: InputEvent) -> void: _on_inventory_slot_gui_input(idx, ev))
+		btn.mouse_entered.connect(func() -> void: _on_inventory_slot_hovered(idx))
+		btn.mouse_exited.connect(func() -> void: _on_inventory_slot_unhovered(idx))
 		grid.add_child(btn)
 		inv_slot_buttons.append(btn)
 
-	# Fixed-width, word-wrapped detail banner so selecting long-named items NEVER widens the layout
+	# Detail banner + Trash slot (1 recoverable slot, overwritten when trashing another item)
+	var detail_row: HBoxContainer = HBoxContainer.new()
+	detail_row.add_theme_constant_override("separation", 6)
+	top_left_box.add_child(detail_row)
+
 	var detail_box: PanelContainer = PanelContainer.new()
-	detail_box.custom_minimum_size = Vector2(436, 38)
-	detail_box.size_flags_horizontal = Control.SIZE_FILL
-	detail_box.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.06, 0.11, 0.78), Color(0.18, 0.30, 0.46, 0.65), 6, 1, 6))
-	top_left_box.add_child(detail_box)
+	detail_box.custom_minimum_size = Vector2(394, 46)
+	detail_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	detail_box.add_theme_stylebox_override("panel", _make_style(Color(0.035, 0.047, 0.09, 0.88), Color(0.18, 0.30, 0.46, 0.72), 6, 1, 7))
+	detail_row.add_child(detail_box)
 
 	inv_detail_label = Label.new()
-	inv_detail_label.text = "Clique em 2 slots para trocar, ou em Armadura/Acessório para equipar."
+	inv_detail_label.text = "Arraste ou clique para mover • Botão Dir.: pegar 1+ • Delete: lixeira."
 	inv_detail_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	inv_detail_label.clip_text = true
 	inv_detail_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	inv_detail_label.add_theme_font_size_override("font_size", 11)
 	inv_detail_label.add_theme_color_override("font_color", Color(0.86, 0.92, 0.98))
 	detail_box.add_child(inv_detail_label)
+
+	trash_slot_btn = _make_slot_button(Vector2(46, 46), "")
+	trash_slot_btn.tooltip_text = "Lixeira (arraste um item ou aperte Delete). O item anterior é destruído ao colocar outro."
+	trash_slot_btn.add_theme_stylebox_override("normal", UiThemeFactory.make_slot_style(Color(0.14, 0.05, 0.07, 0.92), Color(0.88, 0.25, 0.34, 0.85), 1, 6, 5))
+	trash_slot_btn.gui_input.connect(func(ev: InputEvent) -> void:
+		if ev is InputEventMouseButton:
+			var mb: InputEventMouseButton = ev as InputEventMouseButton
+			if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+				_drag_active = false
+				inv_trash_click_requested.emit()
+	)
+	detail_row.add_child(trash_slot_btn)
 
 	# Base Quick Stack & NPC actions (contextual, just below inventory)
 	base_actions_row = HBoxContainer.new()
@@ -635,12 +1036,12 @@ func _build_inventory_panel() -> void:
 	# BOTTOM-LEFT OF SCREEN: Available Crafting (anchored relative to viewport)
 	var craft_card: PanelContainer = PanelContainer.new()
 	craft_card.anchor_left = 0.0
-	craft_card.anchor_top = 0.56
-	craft_card.anchor_right = 0.36
-	craft_card.anchor_bottom = 0.90
+	craft_card.anchor_top = 0.60
+	craft_card.anchor_right = 0.37
+	craft_card.anchor_bottom = 0.91
 	craft_card.offset_left = 12
-	craft_card.offset_bottom = -6
-	craft_card.add_theme_stylebox_override("panel", _make_style(Color(0.05, 0.065, 0.12, 0.80), Color(0.24, 0.38, 0.56, 0.72), 8, 1, 8))
+	craft_card.offset_bottom = -8
+	craft_card.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(1.0, 0.72, 0.18, 0.75), 0.86, 10, 10))
 	inventory_panel.add_child(craft_card)
 
 	var craft_vb: VBoxContainer = VBoxContainer.new()
@@ -648,14 +1049,14 @@ func _build_inventory_panel() -> void:
 	craft_card.add_child(craft_vb)
 
 	var craft_hdr: HBoxContainer = HBoxContainer.new()
-	craft_hdr.add_theme_constant_override("separation", 10)
+	craft_hdr.add_theme_constant_override("separation", 8)
 	craft_vb.add_child(craft_hdr)
 
-	var craft_title: Label = Label.new()
-	craft_title.text = "CRAFTING DISPONÍVEL"
-	craft_title.add_theme_font_size_override("font_size", 12)
-	craft_title.add_theme_color_override("font_color", Color(1.0, 0.78, 0.25))
-	craft_hdr.add_child(craft_title)
+	craft_title_label = Label.new()
+	craft_title_label.text = "CRAFTING (0 prontos)"
+	craft_title_label.add_theme_font_size_override("font_size", 12)
+	craft_title_label.add_theme_color_override("font_color", Color(1.0, 0.80, 0.28))
+	craft_hdr.add_child(craft_title_label)
 
 	stations_label = Label.new()
 	stations_label.text = "Estações: Mão"
@@ -664,6 +1065,12 @@ func _build_inventory_panel() -> void:
 	stations_label.add_theme_font_size_override("font_size", 11)
 	stations_label.add_theme_color_override("font_color", Color(0.65, 0.94, 0.78))
 	craft_hdr.add_child(stations_label)
+
+	craft_filter_btn = Button.new()
+	craft_filter_btn.text = "Filtro: Todos"
+	craft_filter_btn.add_theme_font_size_override("font_size", 10)
+	craft_filter_btn.pressed.connect(func() -> void: toggle_craft_filter())
+	craft_hdr.add_child(craft_filter_btn)
 
 	var craft_scroll: ScrollContainer = ScrollContainer.new()
 	craft_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -675,67 +1082,166 @@ func _build_inventory_panel() -> void:
 	craft_list.add_theme_constant_override("separation", 4)
 	craft_scroll.add_child(craft_list)
 
-	# RIGHT SIDE OF SCREEN: Armor slots on top, 5 Accessory slots directly below
+	# RIGHT SIDE OF SCREEN: Compact Armor Card + Compact 5-Accessory Card
 	var right_equip_col: VBoxContainer = VBoxContainer.new()
 	right_equip_col.anchor_left = 1.0
 	right_equip_col.anchor_right = 1.0
-	right_equip_col.anchor_top = 0.11
+	right_equip_col.anchor_top = 0.09
 	right_equip_col.anchor_bottom = 0.94
 	right_equip_col.offset_right = -14
 	right_equip_col.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	right_equip_col.alignment = BoxContainer.ALIGNMENT_BEGIN
 	right_equip_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	right_equip_col.add_theme_constant_override("separation", 5)
+	right_equip_col.add_theme_constant_override("separation", 8)
 	inventory_panel.add_child(right_equip_col)
+
+	var armor_card: PanelContainer = PanelContainer.new()
+	armor_card.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.0, 0.85, 1.0, 0.75), 0.86, 10, 8))
+	right_equip_col.add_child(armor_card)
+
+	var armor_vb: VBoxContainer = VBoxContainer.new()
+	armor_vb.add_theme_constant_override("separation", 5)
+	armor_card.add_child(armor_vb)
 
 	var armor_title: Label = Label.new()
 	armor_title.text = "ARMADURA"
-	armor_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	armor_title.add_theme_font_size_override("font_size", 11)
+	armor_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	armor_title.add_theme_font_size_override("font_size", 10)
 	armor_title.add_theme_color_override("font_color", Color(0.0, 0.92, 1.0))
-	armor_title.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.09))
+	armor_title.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
 	armor_title.add_theme_constant_override("outline_size", 2)
-	right_equip_col.add_child(armor_title)
+	armor_vb.add_child(armor_title)
 
 	for sk in ["head", "body", "legs"]:
 		var slot_key: String = sk
-		var eb: Button = _make_equip_slot_button()
+		var eb: Button = _make_equip_slot_button(Vector2(48, 48))
 		eb.pressed.connect(func() -> void: unequip_requested.emit(slot_key))
 		var row_align: HBoxContainer = HBoxContainer.new()
-		row_align.alignment = BoxContainer.ALIGNMENT_END
+		row_align.alignment = BoxContainer.ALIGNMENT_CENTER
 		row_align.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row_align.add_child(eb)
-		right_equip_col.add_child(row_align)
+		armor_vb.add_child(row_align)
 		equip_buttons[slot_key] = eb
 
 	equip_stats_label = Label.new()
 	equip_stats_label.text = "DEF 0"
-	equip_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	equip_stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	equip_stats_label.add_theme_font_size_override("font_size", 11)
 	equip_stats_label.add_theme_color_override("font_color", Color(0.70, 0.92, 1.0))
-	equip_stats_label.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.09))
+	equip_stats_label.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
 	equip_stats_label.add_theme_constant_override("outline_size", 2)
-	right_equip_col.add_child(equip_stats_label)
+	armor_vb.add_child(equip_stats_label)
+
+	var acc_card: PanelContainer = PanelContainer.new()
+	acc_card.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.70, 0.53, 1.0, 0.78), 0.86, 10, 8))
+	right_equip_col.add_child(acc_card)
+
+	var acc_vb: VBoxContainer = VBoxContainer.new()
+	acc_vb.add_theme_constant_override("separation", 5)
+	acc_card.add_child(acc_vb)
 
 	var acc_title: Label = Label.new()
 	acc_title.text = "ACESSÓRIOS"
-	acc_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	acc_title.add_theme_font_size_override("font_size", 11)
+	acc_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	acc_title.add_theme_font_size_override("font_size", 10)
 	acc_title.add_theme_color_override("font_color", Color(0.84, 0.58, 1.0))
-	acc_title.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.09))
+	acc_title.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
 	acc_title.add_theme_constant_override("outline_size", 2)
-	right_equip_col.add_child(acc_title)
+	acc_vb.add_child(acc_title)
 
 	for ak in ["acc_1", "acc_2", "acc_3", "acc_4", "acc_5"]:
 		var acc_key: String = ak
-		var ab: Button = _make_equip_slot_button()
+		var ab: Button = _make_equip_slot_button(Vector2(46, 46))
 		ab.pressed.connect(func() -> void: unequip_requested.emit(acc_key))
 		var row_align: HBoxContainer = HBoxContainer.new()
-		row_align.alignment = BoxContainer.ALIGNMENT_END
+		row_align.alignment = BoxContainer.ALIGNMENT_CENTER
 		row_align.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row_align.add_child(ab)
-		right_equip_col.add_child(row_align)
+		acc_vb.add_child(row_align)
 		equip_buttons[acc_key] = ab
+
+	_inv_ui_cards.clear()
+	_inv_ui_cards.append(inv_card)
+	_inv_ui_cards.append(craft_card)
+	_inv_ui_cards.append(armor_card)
+	_inv_ui_cards.append(acc_card)
+	if top_right_actions != null:
+		_inv_ui_cards.append(top_right_actions)
+
+
+func _build_cursor_preview() -> void:
+	cursor_preview = Control.new()
+	cursor_preview.z_index = 100
+	cursor_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cursor_preview.visible = false
+	hud_root.add_child(cursor_preview)
+
+	_cursor_icon_rect = TextureRect.new()
+	_cursor_icon_rect.custom_minimum_size = Vector2(32, 32)
+	_cursor_icon_rect.size = Vector2(32, 32)
+	_cursor_icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_cursor_icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_cursor_icon_rect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_cursor_icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cursor_preview.add_child(_cursor_icon_rect)
+
+	_cursor_count_label = Label.new()
+	_cursor_count_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cursor_count_label.position = Vector2(14, 18)
+	_cursor_count_label.add_theme_font_size_override("font_size", 11)
+	_cursor_count_label.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+	_cursor_count_label.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
+	_cursor_count_label.add_theme_constant_override("outline_size", 2)
+	cursor_preview.add_child(_cursor_count_label)
+
+
+func _is_point_over_inventory_ui(mp: Vector2) -> bool:
+	for ctrl in _inv_ui_cards:
+		if ctrl != null and ctrl.visible and ctrl.get_global_rect().has_point(mp):
+			return true
+	if attributes_panel != null and attributes_panel.visible and attributes_panel.get_global_rect().has_point(mp):
+		return true
+	if settings_panel != null and settings_panel.visible and settings_panel.get_global_rect().has_point(mp):
+		return true
+	if cosmetic_panel != null and cosmetic_panel.visible and cosmetic_panel.get_global_rect().has_point(mp):
+		return true
+	if debug_panel != null and debug_panel.visible and debug_panel.get_global_rect().has_point(mp):
+		return true
+	return false
+
+
+func _input(event: InputEvent) -> void:
+	if not is_inventory_open():
+		return
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			var mp: Vector2 = hud_root.get_viewport().get_mouse_position()
+			if not mb.pressed and _drag_active:
+				_drag_active = false
+				var target_idx: int = -1
+				for i in range(inv_slot_buttons.size()):
+					if inv_slot_buttons[i].get_global_rect().has_point(mp):
+						target_idx = i
+						break
+				if target_idx >= 0 and target_idx != _drag_origin_slot:
+					inv_left_click_requested.emit(target_idx)
+				elif trash_slot_btn != null and trash_slot_btn.get_global_rect().has_point(mp):
+					inv_trash_click_requested.emit()
+				elif not _is_point_over_inventory_ui(mp):
+					drop_cursor_requested.emit()
+			elif mb.pressed and _last_player_ref != null and _last_player_ref.inventory.has_cursor_item():
+				if not _is_point_over_inventory_ui(mp):
+					drop_cursor_requested.emit()
+
+
+func handle_delete_key() -> void:
+	if not is_inventory_open():
+		return
+	if _last_player_ref != null and _last_player_ref.inventory.has_cursor_item():
+		inv_trash_click_requested.emit()
+	elif _hovered_inv_slot >= 0:
+		inv_trash_slot_requested.emit(_hovered_inv_slot)
 
 
 func _build_attributes_panel() -> void:
@@ -743,9 +1249,9 @@ func _build_attributes_panel() -> void:
 	attributes_panel.set_anchors_preset(Control.PRESET_CENTER)
 	attributes_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	attributes_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	attributes_panel.custom_minimum_size = Vector2(390, 0)
+	attributes_panel.custom_minimum_size = Vector2(410, 0)
 	attributes_panel.visible = false
-	attributes_panel.add_theme_stylebox_override("panel", _make_style(Color(0.06, 0.075, 0.13, 0.96), Color(1.0, 0.72, 0.20, 0.90), 10, 2, 16, 12))
+	attributes_panel.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(1.0, 0.72, 0.20, 0.90), 0.96, 12, 18))
 	hud_root.add_child(attributes_panel)
 
 	var vb: VBoxContainer = VBoxContainer.new()
@@ -755,9 +1261,11 @@ func _build_attributes_panel() -> void:
 	var title: Label = Label.new()
 	title.text = "ATRIBUTOS DO PERSONAGEM"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 15)
-	title.add_theme_color_override("font_color", Color(1.0, 0.78, 0.25))
+	title.add_theme_font_size_override("font_size", 16)
+	title.add_theme_color_override("font_color", Color(1.0, 0.80, 0.28))
 	vb.add_child(title)
+
+	vb.add_child(HSeparator.new())
 
 	core_points_label = Label.new()
 	core_points_label.text = "Pontos de Núcleo: 0"
@@ -767,25 +1275,32 @@ func _build_attributes_panel() -> void:
 	vb.add_child(core_points_label)
 
 	attr_buttons.clear()
+	var idx_row: int = 0
 	for attr_key in ["VIT", "VIG", "FOR", "DES", "INT", "ESP"]:
 		var k_str: String = attr_key
+		var row_bg_col: Color = Color(0.06, 0.08, 0.14, 0.82) if (idx_row % 2 == 0) else Color(0.08, 0.11, 0.18, 0.82)
+		var row_wrap: PanelContainer = PanelContainer.new()
+		row_wrap.add_theme_stylebox_override("panel", _make_style(row_bg_col, Color(0.18, 0.28, 0.42, 0.45), 6, 1, 6))
+		vb.add_child(row_wrap)
+
 		var row: HBoxContainer = HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
-		vb.add_child(row)
+		row_wrap.add_child(row)
 
 		var desc_lbl: Label = Label.new()
 		desc_lbl.text = str(ATTR_META.get(k_str, k_str))
 		desc_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		desc_lbl.add_theme_font_size_override("font_size", 11)
-		desc_lbl.add_theme_color_override("font_color", Color(0.84, 0.89, 0.96))
+		desc_lbl.add_theme_color_override("font_color", Color(0.86, 0.91, 0.98))
 		row.add_child(desc_lbl)
 
 		var abtn: Button = Button.new()
-		abtn.custom_minimum_size = Vector2(96, 28)
+		abtn.custom_minimum_size = Vector2(102, 28)
 		abtn.add_theme_font_size_override("font_size", 11)
 		abtn.pressed.connect(func() -> void: spend_attr_requested.emit(k_str))
 		row.add_child(abtn)
 		attr_buttons[k_str] = abtn
+		idx_row += 1
 
 	var close_btn: Button = Button.new()
 	close_btn.text = "Fechar [C]"
@@ -793,27 +1308,87 @@ func _build_attributes_panel() -> void:
 	vb.add_child(close_btn)
 
 
-func _make_slot_button(sz: Vector2 = Vector2(46, 44)) -> Button:
+func _make_slot_button(sz: Vector2 = Vector2(46, 44), key_hint: String = "") -> Button:
 	var btn: Button = Button.new()
 	btn.custom_minimum_size = sz
 	btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	btn.vertical_icon_alignment = VERTICAL_ALIGNMENT_CENTER
-	btn.expand_icon = false
+	btn.expand_icon = true
+	btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	btn.clip_text = true
+	btn.text = ""
 	btn.add_theme_font_size_override("font_size", 10)
+	btn.add_theme_stylebox_override("normal", _slot_style_normal)
+	btn.add_theme_stylebox_override("hover", _slot_style_hover)
+	btn.add_theme_stylebox_override("pressed", _slot_style_selected)
+
+	var key_lbl: Label = Label.new()
+	key_lbl.name = "KeyLabel"
+	key_lbl.text = key_hint
+	key_lbl.visible = not key_hint.is_empty()
+	key_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	key_lbl.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	key_lbl.offset_left = 4
+	key_lbl.offset_top = 2
+	key_lbl.add_theme_font_size_override("font_size", 9)
+	key_lbl.add_theme_color_override("font_color", Color(0.70, 0.82, 0.96, 0.88))
+	key_lbl.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
+	key_lbl.add_theme_constant_override("outline_size", 2)
+	btn.add_child(key_lbl)
+
+	var cnt_lbl: Label = Label.new()
+	cnt_lbl.name = "CountLabel"
+	cnt_lbl.text = ""
+	cnt_lbl.visible = false
+	cnt_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cnt_lbl.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	cnt_lbl.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	cnt_lbl.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	cnt_lbl.offset_right = -4
+	cnt_lbl.offset_bottom = -2
+	cnt_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	cnt_lbl.add_theme_font_size_override("font_size", 10)
+	cnt_lbl.add_theme_color_override("font_color", Color(0.96, 0.98, 1.0))
+	cnt_lbl.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
+	cnt_lbl.add_theme_constant_override("outline_size", 2)
+	btn.add_child(cnt_lbl)
+
 	return btn
+
+
+func _set_slot_count_badge(btn: Button, cnt: int) -> void:
+	var cnt_lbl: Label = btn.get_node_or_null("CountLabel") as Label
+	if cnt_lbl == null:
+		return
+	if cnt > 1:
+		cnt_lbl.text = str(cnt)
+		cnt_lbl.visible = true
+	else:
+		cnt_lbl.text = ""
+		cnt_lbl.visible = false
+
+
+func _apply_slot_style(btn: Button, is_selected: bool, is_hotbar: bool, item_tier: int) -> void:
+	var base_st: StyleBoxFlat
+	if is_selected:
+		base_st = _slot_style_selected
+	elif item_tier >= 0 and _slot_tier_styles.has(mini(item_tier, 4)):
+		base_st = _slot_tier_styles[mini(item_tier, 4)] as StyleBoxFlat
+	elif is_hotbar:
+		base_st = _slot_style_hotbar
+	else:
+		base_st = _slot_style_normal
+	btn.add_theme_stylebox_override("normal", base_st)
+	btn.modulate = Color.WHITE
 
 
 func _make_bar(fill_col: Color) -> ProgressBar:
 	var bar: ProgressBar = ProgressBar.new()
 	bar.custom_minimum_size = Vector2(200, 14)
 	bar.show_percentage = false
-	var bg_sb: StyleBoxFlat = _make_style(Color(0.08, 0.09, 0.14, 0.92), Color(0.20, 0.28, 0.40, 0.8), 4, 1, 0)
-	var fill_sb: StyleBoxFlat = StyleBoxFlat.new()
-	fill_sb.bg_color = fill_col
-	fill_sb.set_corner_radius_all(3)
-	bar.add_theme_stylebox_override("background", bg_sb)
-	bar.add_theme_stylebox_override("fill", fill_sb)
+	var styles: Dictionary = UiThemeFactory.make_bar_styles(fill_col)
+	bar.add_theme_stylebox_override("background", styles["background"] as StyleBoxFlat)
+	bar.add_theme_stylebox_override("fill", styles["fill"] as StyleBoxFlat)
 	return bar
 
 
@@ -824,7 +1399,7 @@ func _attach_bar_label(bar: ProgressBar) -> Label:
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.add_theme_font_size_override("font_size", 11)
 	lbl.add_theme_color_override("font_color", Color.WHITE)
-	lbl.add_theme_color_override("font_outline_color", Color(0.05, 0.05, 0.09))
+	lbl.add_theme_color_override("font_outline_color", UiThemeFactory.OUTLINE_DARK)
 	lbl.add_theme_constant_override("outline_size", 2)
 	lbl.visible = show_resource_numbers
 	bar.add_child(lbl)
@@ -854,6 +1429,7 @@ func show_menu(msg: String = "") -> void:
 		touch_root.visible = false
 	debug_panel.visible = false
 	_selected_inv_slot = -1
+	_hovered_inv_slot = -1
 	status_label.text = msg
 	if continue_btn != null:
 		continue_btn.visible = SaveManager.has_save()
@@ -874,6 +1450,7 @@ func show_hud() -> void:
 	debug_panel.visible = debug_visible
 	_update_touch_visibility()
 	_selected_inv_slot = -1
+	_hovered_inv_slot = -1
 	_last_inv_revision = -1
 	_last_core_points = -1
 	status_label.text = ""
@@ -896,6 +1473,11 @@ func toggle_inventory() -> void:
 	if top_right_actions != null:
 		top_right_actions.visible = inventory_panel.visible
 	if not inventory_panel.visible:
+		_drag_active = false
+		_rmb_hold_slot = -1
+		if cursor_preview != null:
+			cursor_preview.visible = false
+		return_cursor_requested.emit()
 		if attributes_panel != null:
 			attributes_panel.visible = false
 		if settings_panel != null:
@@ -903,12 +1485,20 @@ func toggle_inventory() -> void:
 		if cosmetic_panel != null:
 			cosmetic_panel.visible = false
 	_selected_inv_slot = -1
+	_hovered_inv_slot = -1
 	_last_inv_revision = -1
 	_last_core_points = -1
 
 
 func close_inventory() -> void:
+	var was_open: bool = inventory_panel.visible
 	inventory_panel.visible = false
+	_drag_active = false
+	_rmb_hold_slot = -1
+	if cursor_preview != null:
+		cursor_preview.visible = false
+	if was_open:
+		return_cursor_requested.emit()
 	if top_right_actions != null:
 		top_right_actions.visible = false
 	if attributes_panel != null:
@@ -918,6 +1508,7 @@ func close_inventory() -> void:
 	if cosmetic_panel != null:
 		cosmetic_panel.visible = false
 	_selected_inv_slot = -1
+	_hovered_inv_slot = -1
 
 
 func toggle_attributes() -> void:
@@ -931,6 +1522,16 @@ func toggle_attributes() -> void:
 			cosmetic_panel.visible = false
 		if _last_player_ref != null:
 			_refresh_attributes(_last_player_ref)
+
+
+func toggle_craft_filter() -> void:
+	craft_only_ready = not craft_only_ready
+	if craft_filter_btn != null:
+		craft_filter_btn.text = "Filtro: Prontos" if craft_only_ready else "Filtro: Todos"
+	_last_inv_revision = -1
+	if _last_player_ref != null and _last_data_ref != null:
+		var stations: Dictionary = CraftingSystem.get_nearby_stations(_last_player_ref.pos, _last_chunk_mgr_ref, _last_data_ref)
+		_refresh_crafting_list(_last_player_ref, _last_chunk_mgr_ref, _last_data_ref, stations)
 
 
 func toggle_debug() -> void:
@@ -970,9 +1571,9 @@ func _build_settings_panel() -> void:
 	settings_panel.set_anchors_preset(Control.PRESET_CENTER)
 	settings_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	settings_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	settings_panel.custom_minimum_size = Vector2(360, 0)
+	settings_panel.custom_minimum_size = Vector2(370, 0)
 	settings_panel.visible = false
-	settings_panel.add_theme_stylebox_override("panel", _make_style(Color(0.06, 0.075, 0.13, 0.96), Color(0.0, 0.78, 0.95, 0.90), 10, 2, 16, 12))
+	settings_panel.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.0, 0.78, 0.95, 0.90), 0.96, 12, 18))
 	hud_root.add_child(settings_panel)
 
 	var vb: VBoxContainer = VBoxContainer.new()
@@ -982,8 +1583,11 @@ func _build_settings_panel() -> void:
 	var title: Label = Label.new()
 	title.text = "CONFIGURAÇÕES"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 16)
 	title.add_theme_color_override("font_color", Color(0.0, 0.92, 1.0))
 	vb.add_child(title)
+
+	vb.add_child(HSeparator.new())
 
 	cfg_numbers_check = CheckBox.new()
 	cfg_numbers_check.text = "Números de HP / Stamina / Energia"
@@ -1086,9 +1690,9 @@ func _build_cosmetic_panel() -> void:
 	cosmetic_panel.set_anchors_preset(Control.PRESET_CENTER)
 	cosmetic_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	cosmetic_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	cosmetic_panel.custom_minimum_size = Vector2(410, 0)
+	cosmetic_panel.custom_minimum_size = Vector2(420, 0)
 	cosmetic_panel.visible = false
-	cosmetic_panel.add_theme_stylebox_override("panel", _make_style(Color(0.06, 0.075, 0.13, 0.96), Color(0.68, 0.28, 1.0, 0.90), 10, 2, 16, 12))
+	cosmetic_panel.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.68, 0.28, 1.0, 0.90), 0.96, 12, 18))
 	hud_root.add_child(cosmetic_panel)
 
 	var vb: VBoxContainer = VBoxContainer.new()
@@ -1098,8 +1702,11 @@ func _build_cosmetic_panel() -> void:
 	var title: Label = Label.new()
 	title.text = "LOJA COSMÉTICA (ZERO PAY-TO-WIN)"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 15)
 	title.add_theme_color_override("font_color", Color(0.85, 0.55, 1.0))
 	vb.add_child(title)
+
+	vb.add_child(HSeparator.new())
 
 	cosmetic_shards_label = Label.new()
 	cosmetic_shards_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1121,6 +1728,7 @@ func _refresh_cosmetic_ui() -> void:
 		return
 	cosmetic_shards_label.text = "Fragmentos Cosméticos: %d (100%% visual, 0 atributos)" % settings_mgr.cosmetic_shards
 	for ch in cosmetic_list.get_children():
+		cosmetic_list.remove_child(ch)
 		ch.queue_free()
 	for c_val in cosmetic_store.cosmetics:
 		var c: Dictionary = c_val
@@ -1134,6 +1742,8 @@ func _refresh_cosmetic_ui() -> void:
 		btn.add_theme_font_size_override("font_size", 11)
 		if unlocked:
 			btn.text = "%s (%s) — %s" % [str(c.get("name", cid)), slot, "EQUIPADO [Desequipar]" if equipped else "Equipar"]
+			if equipped:
+				btn.add_theme_stylebox_override("normal", _craft_ready_normal)
 			btn.pressed.connect(func() -> void:
 				cosmetic_store.toggle_equip(cid, settings_mgr)
 				settings_changed.emit()
@@ -1254,36 +1864,94 @@ func _is_flat_world_checked() -> bool:
 	return flat_world_check != null and flat_world_check.visible and flat_world_check.button_pressed
 
 
+func _get_selected_world_type() -> String:
+	if world_type_option == null:
+		return "standard"
+	var idx: int = world_type_option.selected
+	if idx < 0:
+		return "standard"
+	var meta: Variant = world_type_option.get_item_metadata(idx)
+	if meta != null and EnemyManager.WORLD_TYPE_DAMAGE_MULT.has(str(meta)):
+		return str(meta)
+	return "standard"
+
+
 func show_toast(msg: String) -> void:
 	if msg.is_empty():
 		return
 	toast_label.text = msg
 	toast_label.modulate.a = 1.0
 	toast_label.visible = true
+	if toast_panel != null:
+		toast_panel.modulate.a = 1.0
+		toast_panel.visible = true
 	_toast_timer = 2.2
 
 
-func _on_inventory_slot_clicked(idx: int) -> void:
-	if _selected_inv_slot == -1:
-		var slot: Dictionary = _last_player_ref.inventory.get_slot(idx) if _last_player_ref != null else {}
-		var item_id: String = str(slot.get("id", ""))
-		if _last_data_ref != null and not item_id.is_empty():
-			var it: Dictionary = _last_data_ref.get_item(item_id)
-			var kind: String = str(it.get("kind", ""))
-			if kind == "armor" or kind == "accessory":
-				equip_slot_requested.emit(idx)
-				_last_inv_revision = -1
-				return
-		_selected_inv_slot = idx
+func _on_inventory_slot_gui_input(idx: int, ev: InputEvent) -> void:
+	if not (ev is InputEventMouseButton):
+		return
+	var mb: InputEventMouseButton = ev as InputEventMouseButton
+	if mb.button_index == MOUSE_BUTTON_LEFT and mb.pressed:
+		var has_cur: bool = _last_player_ref != null and _last_player_ref.inventory.has_cursor_item()
+		if not has_cur:
+			_drag_origin_slot = idx
+			_drag_active = true
+		else:
+			_drag_active = false
+		inv_left_click_requested.emit(idx)
 		_last_inv_revision = -1
-	elif _selected_inv_slot == idx:
-		_selected_inv_slot = -1
-		_last_inv_revision = -1
+	elif mb.button_index == MOUSE_BUTTON_RIGHT:
+		if mb.pressed:
+			var has_cur: bool = _last_player_ref != null and _last_player_ref.inventory.has_cursor_item()
+			if not has_cur and _last_player_ref != null and _last_data_ref != null:
+				var slot: Dictionary = _last_player_ref.inventory.get_slot(idx)
+				var item_id: String = str(slot.get("id", ""))
+				if not item_id.is_empty():
+					var it: Dictionary = _last_data_ref.get_item(item_id)
+					var kind: String = str(it.get("kind", ""))
+					if kind == "armor" or kind == "accessory":
+						equip_slot_requested.emit(idx)
+						_last_inv_revision = -1
+						return
+			inv_take_one_requested.emit(idx)
+			_rmb_hold_slot = idx
+			_rmb_hold_timer = 0.32
+			_rmb_hold_interval = 0.14
+			_last_inv_revision = -1
+		else:
+			_rmb_hold_slot = -1
+
+
+func _on_inventory_slot_hovered(idx: int) -> void:
+	_hovered_inv_slot = idx
+	_update_detail_banner()
+
+
+func _on_inventory_slot_unhovered(idx: int) -> void:
+	if _rmb_hold_slot == idx:
+		_rmb_hold_slot = -1
+	if _hovered_inv_slot == idx:
+		_hovered_inv_slot = -1
+		_update_detail_banner()
+
+
+func _update_detail_banner() -> void:
+	if inv_detail_label == null:
+		return
+	var target_idx: int = _hovered_inv_slot if _hovered_inv_slot >= 0 else _selected_inv_slot
+	if target_idx >= 0 and _last_player_ref != null and _last_data_ref != null:
+		var slot: Dictionary = _last_player_ref.inventory.get_slot(target_idx)
+		var sid: String = str(slot.get("id", ""))
+		var scnt: int = int(slot.get("count", 0))
+		if not sid.is_empty() and scnt > 0:
+			inv_detail_label.text = _format_item_tooltip(sid, scnt, _last_data_ref, _last_player_ref).replace("\n", " • ")
+		elif _selected_inv_slot >= 0:
+			inv_detail_label.text = "Slot vazio — clique para mover o item selecionado."
+		else:
+			inv_detail_label.text = "Slot vazio."
 	else:
-		var from_idx: int = _selected_inv_slot
-		_selected_inv_slot = -1
-		_last_inv_revision = -1
-		swap_slots_requested.emit(from_idx, idx)
+		inv_detail_label.text = "Passe o mouse para inspecionar • Clique em 2 slots para trocar."
 
 
 func _on_npc_btn_pressed(idx: int) -> void:
@@ -1307,6 +1975,8 @@ func update_hud(
 		return
 	_last_player_ref = player
 	_last_data_ref = data_loader
+	_last_chunk_mgr_ref = chunk_mgr
+
 	hp_bar.max_value = player.max_hp
 	hp_bar.value = player.hp
 	stamina_bar.max_value = player.max_stamina
@@ -1335,34 +2005,75 @@ func update_hud(
 		var surf_y: int = chunk_mgr.world_gen.get_surface_y(tx_p)
 		var depth_m: int = (ty_p - surf_y) * 2
 		info_parts.append("%s (%dm)" % [bname, depth_m])
+	var next_clock_text: String = " • ".join(info_parts)
 	clock_label.visible = not info_parts.is_empty()
-	clock_label.text = " • ".join(info_parts)
+	if clock_label.text != next_clock_text:
+		clock_label.text = next_clock_text
+
+	_update_buff_bar(player)
 
 	if active_boss != null and active_boss.hp > 0.0:
 		boss_panel.visible = true
+		var is_staggered: bool = active_boss.is_staggered()
 		var phase_tag: String = " [FASE 2]" if active_boss.phase == 2 else ""
-		var stagger_tag: String = " • ATORDOADO!" if active_boss.is_staggered() else ""
-		boss_name_label.text = "%s%s%s (%d/%d)" % [active_boss.name, phase_tag, stagger_tag, int(ceilf(active_boss.hp)), int(active_boss.max_hp)]
+		var stagger_tag: String = " • ATORDOADO!" if is_staggered else ""
+		var rage_tag: String = ""
+		if active_boss.rage_stacks > 0:
+			var r_pct: int = int(roundf((active_boss.get_rage_damage_mult() - 1.0) * 100.0))
+			rage_tag = " • FÚRIA x%d (+%d%%)" % [active_boss.rage_stacks, r_pct]
+		boss_name_label.text = "%s%s%s%s (%d/%d)" % [active_boss.name, phase_tag, stagger_tag, rage_tag, int(ceilf(active_boss.hp)), int(active_boss.max_hp)]
+		if boss_card != null:
+			var boss_mode: int = 2 if is_staggered else (1 if (active_boss.phase == 2 or active_boss.rage_stacks >= 3) else 0)
+			if boss_mode != _last_boss_style_mode:
+				_last_boss_style_mode = boss_mode
+				if boss_mode == 2:
+					boss_card.add_theme_stylebox_override("panel", _boss_card_stagger)
+					boss_name_label.add_theme_color_override("font_color", Color(0.55, 0.96, 1.0))
+				elif boss_mode == 1:
+					boss_card.add_theme_stylebox_override("panel", _boss_card_phase2)
+					boss_name_label.add_theme_color_override("font_color", Color(1.0, 0.56, 0.64))
+				else:
+					boss_card.add_theme_stylebox_override("panel", _boss_card_phase1)
+					boss_name_label.add_theme_color_override("font_color", Color(1.0, 0.84, 0.38))
 		boss_hp_bar.max_value = active_boss.max_hp
 		boss_hp_bar.value = active_boss.hp
 		boss_poise_bar.max_value = active_boss.max_poise
 		boss_poise_bar.value = active_boss.poise
 	else:
 		boss_panel.visible = false
+		_last_boss_style_mode = -1
 
-	# Update 9-slot Hotbar
-	for i in range(slot_buttons.size()):
-		var btn: Button = slot_buttons[i]
-		var slot: Dictionary = player.inventory.get_slot(i)
-		var item_id: String = str(slot.get("id", ""))
-		var cnt: int = int(slot.get("count", 0))
-		btn.icon = _get_item_icon(item_id, data_loader)
-		if cnt > 1:
-			btn.text = "%d:%d" % [i + 1, cnt]
-		else:
-			btn.text = "%d" % (i + 1)
-		btn.tooltip_text = _format_item_tooltip(item_id, cnt, data_loader, player)
-		btn.modulate = Color(0.55, 0.98, 1.0) if i == player.selected_slot else Color.WHITE
+	# Update 9-slot Hotbar & active item label only when inventory or selection changes
+	if player.inventory.revision != _last_hotbar_rev or player.selected_slot != _last_hotbar_slot:
+		_last_hotbar_rev = player.inventory.revision
+		_last_hotbar_slot = player.selected_slot
+		for i in range(slot_buttons.size()):
+			var btn: Button = slot_buttons[i]
+			var slot: Dictionary = player.inventory.get_slot(i)
+			var item_id: String = str(slot.get("id", ""))
+			var cnt: int = int(slot.get("count", 0))
+			btn.icon = _get_item_icon(item_id, data_loader)
+			btn.text = ""
+			_set_slot_count_badge(btn, cnt)
+			btn.tooltip_text = _format_item_tooltip(item_id, cnt, data_loader, player)
+			var item_tier: int = -1
+			if not item_id.is_empty() and data_loader != null and data_loader.items_by_id.has(item_id):
+				item_tier = int(data_loader.get_item(item_id).get("tier", 0))
+			_apply_slot_style(btn, i == player.selected_slot, true, item_tier)
+
+		if hotbar_item_label != null:
+			var active_slot: Dictionary = player.inventory.get_slot(player.selected_slot)
+			var active_id: String = str(active_slot.get("id", ""))
+			var active_cnt: int = int(active_slot.get("count", 0))
+			if not active_id.is_empty() and active_cnt > 0 and data_loader != null and data_loader.items_by_id.has(active_id):
+				var it_def: Dictionary = data_loader.get_item(active_id)
+				var t_col: Color = UiThemeFactory.get_tier_color(int(it_def.get("tier", 0)))
+				hotbar_item_label.text = str(it_def.get("name", active_id))
+				hotbar_item_label.add_theme_color_override("font_color", t_col)
+				hotbar_item_label.visible = true
+			else:
+				hotbar_item_label.text = ""
+				hotbar_item_label.visible = false
 
 	# Update Inventory + Crafting + Equipment + Accessories when open
 	if inventory_panel.visible:
@@ -1431,10 +2142,16 @@ func _refresh_equipment_and_base(
 			btn.icon = _slot_placeholders.get(ph_key, null) as Texture2D
 			btn.modulate = Color(1.0, 1.0, 1.0, 0.55)
 			btn.tooltip_text = labels[sk] + " (Vazio)"
+			btn.add_theme_stylebox_override("normal", _slot_style_normal)
 		else:
 			btn.icon = _get_item_icon(eq_id, data_loader)
 			btn.modulate = Color.WHITE
 			btn.tooltip_text = _format_item_tooltip(eq_id, 1, data_loader, player)
+			var eq_tier: int = 0
+			if data_loader != null and data_loader.items_by_id.has(eq_id):
+				eq_tier = int(data_loader.get_item(eq_id).get("tier", 0))
+			btn.add_theme_stylebox_override("normal", _slot_tier_styles.get(mini(eq_tier, 4), _slot_style_normal) as StyleBoxFlat)
+
 	var spd_pct: int = int(roundf((player.move_speed_mult - 1.0) * 100.0))
 	equip_stats_label.text = "DEF %d" % int(player.total_defense)
 	equip_stats_label.tooltip_text = "DEF: %d | VEL: +%d%% | EN Max: %d" % [int(player.total_defense), spd_pct, int(player.max_energy)]
@@ -1470,31 +2187,63 @@ func _refresh_attributes(player: PlayerEntity) -> void:
 		var val: int = int(player.attributes.get(k, 10))
 		btn.text = "%s %d  [+1]" % [k, val] if player.core_points > 0 else "%s  %d" % [k, val]
 		btn.disabled = player.core_points <= 0
+		if player.core_points > 0:
+			btn.add_theme_stylebox_override("normal", _attr_ready_normal)
+			btn.add_theme_stylebox_override("hover", _attr_ready_hover)
+		else:
+			btn.remove_theme_stylebox_override("normal")
+			btn.remove_theme_stylebox_override("hover")
 
 
 func _refresh_inventory_grid(player: PlayerEntity, data_loader: DataLoader) -> void:
+	var occupied: int = 0
 	for i in range(inv_slot_buttons.size()):
 		var btn: Button = inv_slot_buttons[i]
 		var slot: Dictionary = player.inventory.get_slot(i)
 		var item_id: String = str(slot.get("id", ""))
 		var cnt: int = int(slot.get("count", 0))
+		if not item_id.is_empty() and cnt > 0:
+			occupied += 1
 		btn.icon = _get_item_icon(item_id, data_loader)
-		btn.text = "x%d" % cnt if cnt > 1 else ""
+		btn.text = ""
+		_set_slot_count_badge(btn, cnt)
 		btn.tooltip_text = _format_item_tooltip(item_id, cnt, data_loader, player)
-		if i == _selected_inv_slot:
-			btn.modulate = Color(0.3, 0.95, 1.0)
-		elif i < Inventory.HOTBAR_SIZE:
-			btn.modulate = Color(0.92, 0.98, 1.0)
-		else:
-			btn.modulate = Color.WHITE
+		var item_tier: int = -1
+		if not item_id.is_empty() and data_loader != null and data_loader.items_by_id.has(item_id):
+			item_tier = int(data_loader.get_item(item_id).get("tier", 0))
+		_apply_slot_style(btn, i == _selected_inv_slot, i < Inventory.HOTBAR_SIZE, item_tier)
 
-	if _selected_inv_slot >= 0:
-		var sel: Dictionary = player.inventory.get_slot(_selected_inv_slot)
-		var sid: String = str(sel.get("id", ""))
-		var scnt: int = int(sel.get("count", 0))
-		inv_detail_label.text = _format_item_tooltip(sid, scnt, data_loader, player).replace("\n", " • ") if not sid.is_empty() else "Slot vazio — clique em outro slot para mover."
-	else:
-		inv_detail_label.text = "Clique em 2 slots para trocar, ou em Armadura/Acessório para equipar."
+	if inv_count_label != null:
+		inv_count_label.text = "%d/%d" % [occupied, Inventory.TOTAL_SLOTS]
+
+	if trash_slot_btn != null:
+		var tr: Dictionary = player.inventory.trash_slot
+		var tr_id: String = str(tr.get("id", ""))
+		var tr_cnt: int = int(tr.get("count", 0))
+		if tr_id.is_empty() or tr_cnt <= 0:
+			trash_slot_btn.icon = _slot_placeholders.get("trash", null) as Texture2D
+			trash_slot_btn.modulate = Color(1.0, 1.0, 1.0, 0.72)
+			_set_slot_count_badge(trash_slot_btn, 0)
+			trash_slot_btn.tooltip_text = "Lixeira (vazia) — arraste um item ou aperte Delete."
+		else:
+			trash_slot_btn.icon = _get_item_icon(tr_id, data_loader)
+			trash_slot_btn.modulate = Color.WHITE
+			_set_slot_count_badge(trash_slot_btn, tr_cnt)
+			trash_slot_btn.tooltip_text = "Lixeira (clique para recuperar):\n" + _format_item_tooltip(tr_id, tr_cnt, data_loader, player)
+
+	if cursor_preview != null and _cursor_icon_rect != null and _cursor_count_label != null:
+		var cur: Dictionary = player.inventory.cursor_item
+		var cur_id: String = str(cur.get("id", ""))
+		var cur_cnt: int = int(cur.get("count", 0))
+		if cur_id.is_empty() or cur_cnt <= 0:
+			cursor_preview.visible = false
+		else:
+			_cursor_icon_rect.texture = _get_item_icon(cur_id, data_loader)
+			_cursor_count_label.text = str(cur_cnt) if cur_cnt > 1 else ""
+			_cursor_count_label.visible = cur_cnt > 1
+			cursor_preview.visible = is_inventory_open()
+
+	_update_detail_banner()
 
 
 func _refresh_crafting_list(
@@ -1517,12 +2266,22 @@ func _refresh_crafting_list(
 	stations_label.text = "Estações: " + ", ".join(active_names)
 
 	for child in craft_list.get_children():
+		craft_list.remove_child(child)
 		child.queue_free()
 
 	var avail: Array[Dictionary] = CraftingSystem.get_available_recipes(player, chunk_mgr, data_loader)
+	var ready_count: int = 0
 	for entry in avail:
-		var r: Dictionary = entry["recipe"]
+		if bool(entry["can_craft"]):
+			ready_count += 1
+	if craft_title_label != null:
+		craft_title_label.text = "CRAFTING (%d prontos)" % ready_count
+
+	for entry in avail:
 		var can_make: bool = bool(entry["can_craft"])
+		if craft_only_ready and not can_make:
+			continue
+		var r: Dictionary = entry["recipe"]
 		var rid: String = str(r.get("id", ""))
 		var out_id: String = str(r.get("output", ""))
 		var out_amt: int = int(r.get("amount", 1))
@@ -1539,12 +2298,16 @@ func _refresh_crafting_list(
 
 		var btn: Button = Button.new()
 		btn.icon = _get_item_icon(out_id, data_loader)
+		btn.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		btn.clip_text = true
 		btn.disabled = not can_make
 		btn.text = "%s x%d  (%s)" % [out_name, out_amt, ", ".join(ing_parts)]
 		btn.tooltip_text = _format_item_tooltip(out_id, out_amt, data_loader, player)
 		btn.add_theme_font_size_override("font_size", 11)
+		if can_make:
+			btn.add_theme_stylebox_override("normal", _craft_ready_normal)
+			btn.add_theme_stylebox_override("hover", _craft_ready_hover)
 		btn.pressed.connect(func() -> void: craft_requested.emit(rid))
 		craft_list.add_child(btn)
 
@@ -1625,9 +2388,24 @@ func _get_item_icon(item_id: String, data_loader: DataLoader) -> Texture2D:
 	if it.is_empty():
 		return null
 
+	var item_icon_res: String = "res://assets/items/%s.png" % item_id
+	if ResourceLoader.exists(item_icon_res) or FileAccess.file_exists(item_icon_res) or FileAccess.file_exists(ProjectSettings.globalize_path(item_icon_res)):
+		var d_tex: Texture2D = ArtLoader.load_texture(item_icon_res)
+		if d_tex != null:
+			_icon_cache[item_id] = d_tex
+			return d_tex
+
 	var atlas: AtlasTexture = null
+	var weapon_sheet_res: String = "res://assets/weapons/%s_spritesheet.png" % item_id
+	if ResourceLoader.exists(weapon_sheet_res) or FileAccess.file_exists(weapon_sheet_res) or FileAccess.file_exists(ProjectSettings.globalize_path(weapon_sheet_res)):
+		var w_tex: Texture2D = ArtLoader.load_texture(weapon_sheet_res)
+		if w_tex != null:
+			atlas = AtlasTexture.new()
+			atlas.atlas = w_tex
+			atlas.region = Rect2(8.0, 8.0, 32.0, 32.0)
+
 	var ic: Variant = it.get("icon_coords", null)
-	if typeof(ic) == TYPE_ARRAY and ic.size() == 2 and _items_tex != null:
+	if atlas == null and typeof(ic) == TYPE_ARRAY and ic.size() == 2 and _items_tex != null:
 		atlas = AtlasTexture.new()
 		atlas.atlas = _items_tex
 		atlas.region = Rect2(float(int(ic[0]) * 16), float(int(ic[1]) * 16), 16.0, 16.0)

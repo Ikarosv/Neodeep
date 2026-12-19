@@ -9,22 +9,26 @@ const TILE_COUNT: int = 1024
 var coords: Vector2i = Vector2i.ZERO
 var blocks: PackedByteArray = PackedByteArray()
 var walls: PackedByteArray = PackedByteArray()
+var variants: PackedByteArray = PackedByteArray()
 var light_r: PackedByteArray = PackedByteArray()
 var light_g: PackedByteArray = PackedByteArray()
 var light_b: PackedByteArray = PackedByteArray()
 var dirty_render: bool = true
 var dirty_light: bool = true
+var light_version: int = 0
 
 
 func _init(chunk_coords: Vector2i = Vector2i.ZERO) -> void:
 	coords = chunk_coords
 	blocks.resize(TILE_COUNT)
 	walls.resize(TILE_COUNT)
+	variants.resize(TILE_COUNT)
 	light_r.resize(TILE_COUNT)
 	light_g.resize(TILE_COUNT)
 	light_b.resize(TILE_COUNT)
 	blocks.fill(0)
 	walls.fill(0)
+	variants.fill(0)
 	light_r.fill(0)
 	light_g.fill(0)
 	light_b.fill(0)
@@ -60,6 +64,19 @@ func set_wall(lx: int, ly: int, wall_id: int) -> void:
 	walls[ly * SIZE + lx] = clampi(wall_id, 0, 255)
 	dirty_render = true
 	dirty_light = true
+
+
+func get_variant(lx: int, ly: int) -> int:
+	if lx < 0 or lx >= SIZE or ly < 0 or ly >= SIZE:
+		return 0
+	return variants[ly * SIZE + lx] & 3
+
+
+func set_variant(lx: int, ly: int, variant: int) -> void:
+	if lx < 0 or lx >= SIZE or ly < 0 or ly >= SIZE:
+		return
+	variants[ly * SIZE + lx] = variant & 3
+	dirty_render = true
 
 
 func set_light(lx: int, ly: int, r: int, g: int, b: int) -> void:

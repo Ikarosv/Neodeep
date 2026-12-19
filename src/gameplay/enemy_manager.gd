@@ -8,12 +8,38 @@ const GRAVITY: float = 920.0
 const MAX_FALL_SPEED: float = 520.0
 const MAX_COMMON_ENEMIES: int = 6
 const SPAWN_INTERVAL: float = 7.5
-const DESPAWN_DIST: float = 960.0
+const SAFE_VIEW_HALF_W: float = 480.0
+const SAFE_VIEW_HALF_H: float = 290.0
+const SPAWN_MIN_TILES_X: int = 32
+const SPAWN_MAX_TILES_X: int = 48
+const DESPAWN_DIST_PX: float = 1150.0
+const DESPAWN_DIST: float = DESPAWN_DIST_PX
+const BOSS_RANGED_PARRY_DIST: float = 150.0
+const BOSS_RANGED_PARRY_CHANCE: float = 0.60
+const BOSS_RANGED_RESIST_MULT: float = 0.55
+
+const WORLD_TYPE_DAMAGE_MULT: Dictionary = {
+	"exploration": 0.75,
+	"standard": 1.0,
+	"abyssal": 1.40,
+	"cataclysm": 1.85
+}
+const WORLD_TYPE_ORDER: Array[String] = ["exploration", "standard", "abyssal", "cataclysm"]
+const WORLD_TYPE_LABELS: Dictionary = {
+	"exploration": "Exploração (0.75x Dano)",
+	"standard": "Padrão (1.0x Dano)",
+	"abyssal": "Abissal (1.4x Dano)",
+	"cataclysm": "Cataclismo (1.85x Dano)"
+}
+
+var world_type: String = "standard"
+var enemy_damage_mult: float = 1.0
 
 var enemies: Dictionary = {} # id -> EnemyEntity
 var projectiles: Array[Dictionary] = []
 var allies: Array[Dictionary] = [] # Summoner wisps & Engineer turrets
 var zones: Array[Dictionary] = [] # Sanctuary, acid_pool, bard_wave
+var death_effects: Array[Dictionary] = [] # Post-death boss corpse/crumble animations
 var active_boss_id: int = -1
 
 var _next_id: int = 1
@@ -23,11 +49,20 @@ var _next_zone_id: int = 1
 var _spawn_timer: float = 3.0
 
 
+func set_world_type(p_world_type: String) -> void:
+	if WORLD_TYPE_DAMAGE_MULT.has(p_world_type):
+		world_type = p_world_type
+	else:
+		world_type = "standard"
+	enemy_damage_mult = float(WORLD_TYPE_DAMAGE_MULT[world_type])
+
+
 func clear() -> void:
 	enemies.clear()
 	projectiles.clear()
 	allies.clear()
 	zones.clear()
+	death_effects.clear()
 	active_boss_id = -1
 	_next_id = 1
 	_next_proj_id = 1
@@ -76,8 +111,8 @@ func spawn_enemy(kind: String, world_pos: Vector2, coop_players: int = 1, data_l
 		var base_poise: float = 120.0
 		if kind == "boss_ironroot_warden":
 			e.name = "Vigia da Raiz Férrea"
-			e.width = 56.0
-			e.height = 92.0
+			e.width = 58.0
+			e.height = 132.0
 		elif kind == "boss_voltaic_golem":
 			e.name = "Golem do Veio Voltaico"
 			e.width = 68.0
@@ -136,6 +171,14 @@ func spawn_summon_wisp(owner_pid: int, origin: Vector2, damage: float) -> Dictio
 			if oldest_idx == -1:
 				oldest_idx = i
 	if count_for_owner >= 2 and oldest_idx != -1:
+		var old_w: Dictionary = allies[oldest_idx]
+		death_effects.append({
+			"kind": "rune_wisp_despawn",
+			"x": float(old_w.get("x", 0.0)),
+			"y": float(old_w.get("y", 0.0)),
+			"age": 0.0,
+			"ttl": 0.55
+		})
 		allies.remove_at(oldest_idx)
 	var ally: Dictionary = {
 		"id": _next_ally_id,
@@ -164,6 +207,14 @@ func spawn_engineer_turret(owner_pid: int, world_pos: Vector2, damage: float, ch
 			if oldest_idx == -1:
 				oldest_idx = i
 	if count_for_owner >= 2 and oldest_idx != -1:
+		var old_t: Dictionary = allies[oldest_idx]
+		death_effects.append({
+			"kind": "wood_turret_dismantle",
+			"x": float(old_t.get("x", 0.0)),
+			"y": float(old_t.get("y", 0.0)),
+			"age": 0.0,
+			"ttl": 0.65
+		})
 		allies.remove_at(oldest_idx)
 	var gy: float = _find_ground_y(world_pos.x, world_pos.y, chunk_mgr) - 10.0
 	var ally: Dictionary = {
@@ -176,6 +227,7 @@ func spawn_engineer_turret(owner_pid: int, world_pos: Vector2, damage: float, ch
 		"age": 0.0,
 		"max_age": 24.0,
 		"cooldown": 0.25,
+		"fire_anim": 0.0,
 		"angle": 0.0
 	}
 	_next_ally_id += 1
@@ -221,6 +273,8 @@ func spawn_player_projectile(
 		"kind": kind,
 		"x": origin.x,
 		"y": origin.y,
+		"ox": origin.x,
+		"oy": origin.y,
 		"vx": vel.x,
 		"vy": vel.y,
 		"r": 5.0 if kind == "arrow" else 6.0,
@@ -228,7 +282,7 @@ func spawn_player_projectile(
 		"stagger": stagger,
 		"can_parry": false,
 		"age": 0.0,
-		"max_age": 2.0 if kind == "acid_flask" else 1.6,
+		"max_age": 6.0 if (kind == "arrow" or kind == "acid_flask") else 4.0,
 		"delay": 0.0
 	}
 	_next_proj_id += 1
@@ -349,6 +403,14 @@ func step(
 				active_boss_id = -1
 			enemies.erase(eid)
 
+	if not death_effects.is_empty():
+		var kept_fx: Array[Dictionary] = []
+		for fx in death_effects:
+			fx["age"] = float(fx.get("age", 0.0)) + dt
+			if float(fx["age"]) < float(fx.get("ttl", 2.3)):
+				kept_fx.append(fx)
+		death_effects = kept_fx
+
 	if is_host:
 		_step_allies(dt, players)
 		_step_zones(dt, players, drop_mgr, events)
@@ -363,7 +425,8 @@ func _step_spawner(dt: float, chunk_mgr: ChunkManager, players: Dictionary, day_
 	for e_val in enemies.values():
 		if not (e_val as EnemyEntity).is_boss:
 			common_count += 1
-	if common_count >= MAX_COMMON_ENEMIES or players.is_empty():
+	var max_common: int = MAX_COMMON_ENEMIES + maxi(0, players.size() - 1) * 3
+	if common_count >= max_common or players.is_empty():
 		return
 	_spawn_timer -= dt
 	if _spawn_timer > 0.0:
@@ -379,8 +442,8 @@ func _step_spawner(dt: float, chunk_mgr: ChunkManager, players: Dictionary, day_
 		return
 
 	var side: int = -1 if randf() < 0.5 else 1
-	# Always spawn outside player viewport (1280x720 @ 1.4x zoom -> ~914x514 visible area)
-	var wx: int = floori(pl.pos.x / TILE_SIZE) + side * randi_range(34, 46)
+	# Terraria-style offscreen ring strictly outside SAFE_VIEW_HALF_W/H for ALL players
+	var wx: int = floori(pl.pos.x / TILE_SIZE) + side * randi_range(SPAWN_MIN_TILES_X, SPAWN_MAX_TILES_X)
 	var spawn_kind: String = "cavern_wraith" if is_underground else "slime_voltaic"
 
 	if spawn_kind == "slime_voltaic":
@@ -416,7 +479,7 @@ func _step_spawner(dt: float, chunk_mgr: ChunkManager, players: Dictionary, day_
 func _is_offscreen_for_all(world_pos: Vector2, players: Dictionary) -> bool:
 	for p_val in players.values():
 		var other: PlayerEntity = p_val as PlayerEntity
-		if absf(world_pos.x - other.pos.x) <= 480.0 and absf(world_pos.y - other.pos.y) <= 290.0:
+		if absf(world_pos.x - other.pos.x) <= SAFE_VIEW_HALF_W and absf(world_pos.y - other.pos.y) <= SAFE_VIEW_HALF_H:
 			return false
 	return true
 
@@ -443,6 +506,7 @@ func _step_slime(e: EnemyEntity, target: PlayerEntity, players: Dictionary, day_
 		e.ai_cooldown = 1.45
 	elif e.on_ground:
 		e.vel.x = move_toward(e.vel.x, 0.0, 320.0 * dt)
+	e.state = "zap" if (target != null and e.pos.distance_to(target.pos) < 42.0) else "idle"
 	_check_contact_damage(e, players, 14.0, true, events)
 	return false
 
@@ -453,6 +517,9 @@ func _step_wraith(e: EnemyEntity, target: PlayerEntity, players: Dictionary, dt:
 		e.facing = 1 if dir.x >= 0.0 else -1
 		var target_vel: Vector2 = dir.normalized() * 82.0
 		e.vel = e.vel.lerp(target_vel, minf(1.0, dt * 4.0))
+		e.state = "attack" if dir.length() < 52.0 else "idle"
+	else:
+		e.state = "idle"
 	_check_contact_damage(e, players, 20.0, true, events)
 
 
@@ -497,12 +564,12 @@ func _step_boss_ironroot(e: EnemyEntity, target: PlayerEntity, players: Dictiona
 		e.telegraph_color = "none"
 		e.facing = 1 if target.pos.x >= e.pos.x else -1
 		var dist_x: float = absf(target.pos.x - e.pos.x)
-		e.vel.x = float(e.facing) * 62.0 if dist_x > 64.0 else 0.0
+		e.vel.x = float(e.facing) * 62.0 if dist_x > 96.0 else 0.0
 		e.ai_cooldown -= dt
 		if e.ai_cooldown <= 0.0:
 			var seq: Array[String] = ["sweep", "delayed_slam", "charge", "root_spikes"]
 			var pick: String = seq[e.cycle_idx % seq.size()]
-			if dist_x > 175.0 and (pick == "sweep" or pick == "delayed_slam"):
+			if dist_x > 210.0 and (pick == "sweep" or pick == "delayed_slam"):
 				pick = "charge" if (e.cycle_idx % 2 == 0) else "root_spikes"
 			e.cycle_idx += 1
 			e.attack_type = pick
@@ -522,17 +589,17 @@ func _step_boss_ironroot(e: EnemyEntity, target: PlayerEntity, players: Dictiona
 				e.telegraph_color = "amber"
 			else:
 				e.state = "spikes_cast"
-				e.state_timer = 0.40
-				e.telegraph_color = "crimson"
+				e.state_timer = 1.08
+				e.telegraph_color = "none"
 		return
 
 	if e.state == "sweep_windup":
 		e.state_timer -= dt
 		if e.state_timer <= 0.0:
 			e.state = "sweep_hit"
-			e.state_timer = 0.22
-			e.telegraph_color = "crimson"
-			_boss_hit_box(e, e.pos + Vector2(float(e.facing) * 44.0, 4.0), Vector2(46.0, 42.0), 26.0, true, players, events)
+			e.state_timer = 0.30
+			e.telegraph_color = "none"
+			_boss_hit_box(e, e.pos + Vector2(float(e.facing) * 62.0, 6.0), Vector2(64.0, 58.0), 26.0, true, players, events)
 	elif e.state == "sweep_hit":
 		e.state_timer -= dt
 		if e.state_timer <= 0.0:
@@ -550,14 +617,14 @@ func _step_boss_ironroot(e: EnemyEntity, target: PlayerEntity, players: Dictiona
 		e.state_timer -= dt
 		if e.state_timer <= 0.0:
 			e.state = "slam_impact"
-			e.state_timer = 0.32
-			e.telegraph_color = "crimson"
-			_boss_hit_box(e, e.pos + Vector2(float(e.facing) * 40.0, 12.0), Vector2(54.0, 44.0), 38.0, false, players, events)
+			e.state_timer = 0.38
+			e.telegraph_color = "none"
+			_boss_hit_box(e, e.pos + Vector2(float(e.facing) * 60.0, 12.0), Vector2(74.0, 62.0), 38.0, false, players, events)
 			if e.phase == 2:
-				var gy_l: float = _find_ground_y(e.pos.x - 28.0, e.pos.y, chunk_mgr)
-				var gy_r: float = _find_ground_y(e.pos.x + 28.0, e.pos.y, chunk_mgr)
-				_spawn_boss_hazard("shockwave", Vector2(e.pos.x - 28.0, gy_l - 8.0), Vector2(-210.0, 0.0), 26.0, 0.0, false)
-				_spawn_boss_hazard("shockwave", Vector2(e.pos.x + 28.0, gy_r - 8.0), Vector2(210.0, 0.0), 26.0, 0.0, false)
+				var gy_l: float = _find_ground_y(e.pos.x - 24.0, e.pos.y, chunk_mgr)
+				var gy_r: float = _find_ground_y(e.pos.x + 24.0, e.pos.y, chunk_mgr)
+				_spawn_boss_hazard("shockwave", Vector2(e.pos.x - 24.0, gy_l - 8.0), Vector2(-210.0, 0.0), 26.0, 0.0, false)
+				_spawn_boss_hazard("shockwave", Vector2(e.pos.x + 24.0, gy_r - 8.0), Vector2(210.0, 0.0), 26.0, 0.0, false)
 	elif e.state == "slam_impact":
 		e.state_timer -= dt
 		if e.state_timer <= 0.0:
@@ -569,7 +636,7 @@ func _step_boss_ironroot(e: EnemyEntity, target: PlayerEntity, players: Dictiona
 		if e.state_timer <= 0.0:
 			e.state = "charge_dash"
 			e.state_timer = 0.55
-			e.telegraph_color = "crimson"
+			e.telegraph_color = "none"
 			e.vel.x = float(e.facing) * 290.0
 	elif e.state == "charge_dash":
 		e.state_timer -= dt
@@ -581,13 +648,22 @@ func _step_boss_ironroot(e: EnemyEntity, target: PlayerEntity, players: Dictiona
 			e.ai_cooldown = 0.95 if e.phase == 1 else 0.70
 	elif e.state == "spikes_cast":
 		e.state_timer -= dt
-		if e.state_timer <= 0.0:
-			for i in range(-1, 2):
-				var sx: float = target.pos.x + float(i) * 44.0
+		if not e.attack_did_hit and e.state_timer <= 0.54:
+			e.attack_did_hit = true
+			var dir_x: float = 1.0 if target.pos.x >= e.pos.x else -1.0
+			e.facing = int(dir_x)
+			var start_x: float = e.pos.x + dir_x * 38.0
+			var span: float = clampf(absf(target.pos.x - e.pos.x) + 28.0, 120.0, 280.0)
+			var spike_count: int = 5
+			for i in range(spike_count):
+				var frac: float = float(i) / float(spike_count - 1)
+				var sx: float = start_x + dir_x * span * frac
 				var sy: float = _find_ground_y(sx, target.pos.y, chunk_mgr) - 12.0
-				_spawn_boss_hazard("root_spike", Vector2(sx, sy), Vector2.ZERO, 24.0, 0.45, false)
+				var wave_delay: float = 0.28 + float(i) * 0.14
+				_spawn_boss_hazard("root_spike", Vector2(sx, sy), Vector2.ZERO, 24.0, wave_delay, false)
 			if e.phase == 2:
 				_spawn_boss_hazard("spore_orb", e.pos + Vector2(0.0, -24.0), (target.pos - e.pos).normalized() * 105.0, 18.0, 0.0, false)
+		if e.state_timer <= 0.0:
 			e.state = "idle"
 			e.telegraph_color = "none"
 			e.ai_cooldown = 1.15 if e.phase == 1 else 0.85
@@ -637,7 +713,7 @@ func _step_boss_voltaic_golem(e: EnemyEntity, target: PlayerEntity, players: Dic
 			elif pick == "arc_barrage":
 				e.state = "barrage_cast"
 				e.state_timer = 0.48
-				e.telegraph_color = "crimson"
+				e.telegraph_color = "none"
 			else:
 				e.state = "jump_windup"
 				e.state_timer = 0.40
@@ -649,7 +725,7 @@ func _step_boss_voltaic_golem(e: EnemyEntity, target: PlayerEntity, players: Dic
 		if e.state_timer <= 0.0:
 			e.state = "piston_hit"
 			e.state_timer = 0.24
-			e.telegraph_color = "crimson"
+			e.telegraph_color = "none"
 			e.vel.x = float(e.facing) * 140.0
 			_boss_hit_box(e, e.pos + Vector2(float(e.facing) * 46.0, 2.0), Vector2(48.0, 42.0), 34.0, true, players, events)
 	elif e.state == "piston_hit":
@@ -664,7 +740,7 @@ func _step_boss_voltaic_golem(e: EnemyEntity, target: PlayerEntity, players: Dic
 		if e.state_timer <= 0.0:
 			e.state = "vslam_impact"
 			e.state_timer = 0.30
-			e.telegraph_color = "crimson"
+			e.telegraph_color = "none"
 			_boss_hit_box(e, e.pos + Vector2(float(e.facing) * 40.0, 14.0), Vector2(58.0, 44.0), 46.0, false, players, events)
 			var gy_l: float = _find_ground_y(e.pos.x - 28.0, e.pos.y, chunk_mgr)
 			var gy_r: float = _find_ground_y(e.pos.x + 28.0, e.pos.y, chunk_mgr)
@@ -694,7 +770,7 @@ func _step_boss_voltaic_golem(e: EnemyEntity, target: PlayerEntity, players: Dic
 		if e.state_timer <= 0.0:
 			e.state = "jump_air"
 			e.state_timer = 0.85
-			e.telegraph_color = "crimson"
+			e.telegraph_color = "none"
 			e.vel = Vector2(float(e.facing) * 185.0, -340.0)
 			e.on_ground = false
 	elif e.state == "jump_air":
@@ -757,11 +833,11 @@ func _step_boss_abyssal_echo_lady(e: EnemyEntity, target: PlayerEntity, players:
 			elif pick == "echo_pillars":
 				e.state = "pillars_cast"
 				e.state_timer = 0.45
-				e.telegraph_color = "crimson"
+				e.telegraph_color = "none"
 			else:
 				e.state = "spiral_cast"
 				e.state_timer = 0.42
-				e.telegraph_color = "crimson"
+				e.telegraph_color = "none"
 		return
 
 	if e.state == "dash_windup":
@@ -769,7 +845,7 @@ func _step_boss_abyssal_echo_lady(e: EnemyEntity, target: PlayerEntity, players:
 		if e.state_timer <= 0.0:
 			e.state = "dash_strike"
 			e.state_timer = 0.38
-			e.telegraph_color = "crimson"
+			e.telegraph_color = "none"
 			var dir: Vector2 = (target.pos - e.pos).normalized()
 			e.facing = 1 if dir.x >= 0.0 else -1
 			e.vel = dir * 340.0
@@ -859,11 +935,11 @@ func _step_boss_neo_sovereign(e: EnemyEntity, target: PlayerEntity, players: Dic
 			elif pick == "prism_barrage":
 				e.state = "prism_cast"
 				e.state_timer = 0.44
-				e.telegraph_color = "crimson"
+				e.telegraph_color = "none"
 			else:
 				e.state = "nova_cast"
 				e.state_timer = 0.50
-				e.telegraph_color = "crimson"
+				e.telegraph_color = "none"
 		return
 
 	if e.state == "cleave_windup":
@@ -871,7 +947,7 @@ func _step_boss_neo_sovereign(e: EnemyEntity, target: PlayerEntity, players: Dic
 		if e.state_timer <= 0.0:
 			e.state = "cleave_dash"
 			e.state_timer = 0.40
-			e.telegraph_color = "crimson"
+			e.telegraph_color = "none"
 			var dir: Vector2 = (target.pos - e.pos).normalized()
 			e.facing = 1 if dir.x >= 0.0 else -1
 			e.vel = dir * 360.0
@@ -920,24 +996,52 @@ func _step_boss_neo_sovereign(e: EnemyEntity, target: PlayerEntity, players: Dic
 			e.ai_cooldown = 0.90 if e.phase == 1 else 0.64
 
 
+func _spawn_parry_spark(impact_pos: Vector2, facing_dir: int = 1) -> void:
+	death_effects.append({
+		"kind": "parry_spark",
+		"x": impact_pos.x,
+		"y": impact_pos.y,
+		"facing": facing_dir,
+		"age": 0.0,
+		"ttl": 0.24
+	})
+
+
 func _boss_hit_box(e: EnemyEntity, center: Vector2, half_ext: Vector2, dmg: float, can_parry: bool, players: Dictionary, events: Array[String]) -> void:
 	if e.attack_did_hit:
 		return
 	var box: Rect2 = Rect2(center - half_ext, half_ext * 2.0)
 	var player_hit: bool = false
+	var eff_dmg: float = dmg * e.get_rage_damage_mult() * enemy_damage_mult
 	for p_val in players.values():
 		var pl: PlayerEntity = p_val as PlayerEntity
 		var p_rect: Rect2 = Rect2(pl.pos.x - PlayerEntity.HALF_W, pl.pos.y - PlayerEntity.HALF_H, PlayerEntity.WIDTH, PlayerEntity.HEIGHT)
 		if box.intersects(p_rect):
-			var res: Dictionary = CombatSystem.resolve_damage_to_player(pl, dmg, can_parry)
-			if str(res["result"]) == "parry":
+			var res: Dictionary = CombatSystem.resolve_damage_to_player(pl, eff_dmg, can_parry)
+			var r_type: String = str(res["result"])
+			if r_type == "parry":
+				_spawn_parry_spark(pl.pos + Vector2(float(pl.facing) * 16.0, -4.0), pl.facing)
+				e.add_rage_stack(1)
+				var rage_pct: int = int(roundf((e.get_rage_damage_mult() - 1.0) * 100.0))
 				var apply_res: Dictionary = e.apply_hit(0.0, float(res["parry_poise"]), Vector2.ZERO)
-				events.append("PARRY! Postura do chefe quebrada!" if bool(apply_res["staggered"]) else "PARRY perfeito!")
+				events.append(
+					"PARRY! Postura do chefe quebrada! (Fúria x%d)" % e.rage_stacks
+					if bool(apply_res["staggered"])
+					else "PARRY perfeito! Chefe irritado (Fúria x%d, +%d%% força)" % [e.rage_stacks, rage_pct]
+				)
 				e.attack_did_hit = true
 				return
-			elif str(res["result"]) == "perfect_dodge":
-				events.append("ESQUIVA PERFEITA! (+20 Stamina, próx. ataque +60%)")
-			elif str(res["result"]) == "hit" or str(res["result"]) == "dead":
+			elif r_type == "perfect_dodge" or (r_type == "dodged" and pl.dodge_timer > 0.0):
+				e.add_rage_stack(1)
+				var rage_pct_d: int = int(roundf((e.get_rage_damage_mult() - 1.0) * 100.0))
+				if r_type == "perfect_dodge":
+					events.append("ESQUIVA PERFEITA! Chefe irritado (Fúria x%d, +%d%% força)" % [e.rage_stacks, rage_pct_d])
+				else:
+					events.append("ESQUIVA! Chefe irritado (Fúria x%d)" % e.rage_stacks)
+				e.attack_did_hit = true
+				return
+			elif r_type == "hit" or r_type == "dead":
+				e.reset_rage()
 				player_hit = true
 	if player_hit:
 		e.attack_did_hit = true
@@ -945,12 +1049,14 @@ func _boss_hit_box(e: EnemyEntity, center: Vector2, half_ext: Vector2, dmg: floa
 
 func _check_contact_damage(e: EnemyEntity, players: Dictionary, dmg: float, can_parry: bool, events: Array[String]) -> void:
 	var e_rect: Rect2 = Rect2(e.pos.x - e.half_w(), e.pos.y - e.half_h(), e.width, e.height)
+	var eff_dmg: float = dmg * enemy_damage_mult
 	for p_val in players.values():
 		var pl: PlayerEntity = p_val as PlayerEntity
 		var p_rect: Rect2 = Rect2(pl.pos.x - PlayerEntity.HALF_W, pl.pos.y - PlayerEntity.HALF_H, PlayerEntity.WIDTH, PlayerEntity.HEIGHT)
 		if e_rect.intersects(p_rect):
-			var res: Dictionary = CombatSystem.resolve_damage_to_player(pl, dmg, can_parry)
+			var res: Dictionary = CombatSystem.resolve_damage_to_player(pl, eff_dmg, can_parry)
 			if str(res["result"]) == "parry":
+				_spawn_parry_spark((pl.pos + e.pos) * 0.5, pl.facing)
 				var kb: Vector2 = Vector2(float(-e.facing) * 180.0, -140.0)
 				e.apply_hit(0.0, float(res["parry_poise"]), kb)
 				events.append("PARRY!")
@@ -958,18 +1064,42 @@ func _check_contact_damage(e: EnemyEntity, players: Dictionary, dmg: float, can_
 				events.append("ESQUIVA PERFEITA!")
 
 
+func _resolve_boss_ranged_hit(e: EnemyEntity, p: Dictionary, players: Dictionary, forced_roll: float = -1.0) -> String:
+	if not e.is_boss or e.is_staggered():
+		return "normal"
+	var dist: float = 0.0
+	var owner_pid: int = int(p.get("owner_pid", 0))
+	if players.has(owner_pid):
+		var attacker: PlayerEntity = players[owner_pid] as PlayerEntity
+		if attacker != null:
+			dist = attacker.pos.distance_to(e.pos)
+	else:
+		var ox: float = float(p.get("ox", p.get("x", e.pos.x)))
+		var oy: float = float(p.get("oy", p.get("y", e.pos.y)))
+		dist = Vector2(ox, oy).distance_to(e.pos)
+	if dist < BOSS_RANGED_PARRY_DIST:
+		return "normal"
+	var roll: float = forced_roll if forced_roll >= 0.0 else randf()
+	if roll < BOSS_RANGED_PARRY_CHANCE:
+		return "parry"
+	return "resisted"
+
+
 func _spawn_boss_hazard(kind: String, origin: Vector2, vel: Vector2, dmg: float, delay: float, can_parry: bool) -> void:
-	var max_age: float = 3.2
+	var max_age: float = 4.5
 	var rad: float = 8.0
 	if kind == "root_spike" or kind == "abyss_pillar":
-		max_age = 0.95
+		max_age = delay + 0.65
 		rad = 12.0
 	elif kind == "shockwave" or kind == "electric_wave":
-		max_age = 1.9
+		max_age = 2.8
 		rad = 11.0
 	elif kind == "abyss_crescent":
-		max_age = 2.4
+		max_age = 3.5
 		rad = 12.0
+	elif kind == "spore_orb":
+		max_age = 4.5
+		rad = 9.0
 	projectiles.append({
 		"id": _next_proj_id,
 		"owner_enemy": true,
@@ -985,7 +1115,9 @@ func _spawn_boss_hazard(kind: String, origin: Vector2, vel: Vector2, dmg: float,
 		"can_parry": can_parry,
 		"age": 0.0,
 		"max_age": max_age,
-		"delay": delay
+		"ttl": max_age,
+		"delay": delay,
+		"hit_pids": []
 	})
 	_next_proj_id += 1
 
@@ -998,6 +1130,14 @@ func _step_allies(dt: float, players: Dictionary) -> void:
 		a["age"] = age
 		var max_a: float = float(a["max_age"])
 		if max_a > 0.0 and age >= max_a:
+			var exp_kind: String = str(a.get("kind", ""))
+			death_effects.append({
+				"kind": "wood_turret_dismantle" if exp_kind == "turret" else "rune_wisp_despawn",
+				"x": float(a.get("x", 0.0)),
+				"y": float(a.get("y", 0.0)),
+				"age": 0.0,
+				"ttl": 0.65 if exp_kind == "turret" else 0.55
+			})
 			continue
 		var kind: String = str(a["kind"])
 		var owner_pid: int = int(a["owner_pid"])
@@ -1012,6 +1152,8 @@ func _step_allies(dt: float, players: Dictionary) -> void:
 			a["y"] = apos.y
 
 		var cd: float = float(a["cooldown"]) - dt
+		if kind == "turret":
+			a["fire_anim"] = maxf(0.0, float(a.get("fire_anim", 0.0)) - dt)
 		if cd <= 0.0:
 			var max_range: float = 260.0 if kind == "wisp" else 300.0
 			var best_e: EnemyEntity = _find_nearest_enemy(apos, max_range)
@@ -1019,6 +1161,8 @@ func _step_allies(dt: float, players: Dictionary) -> void:
 				var pkind: String = "wisp_bolt" if kind == "wisp" else "turret_bolt"
 				spawn_player_projectile(owner_pid, pkind, apos, (best_e.pos - apos).normalized(), float(a["dmg"]), 4.0)
 				cd = 0.85 if kind == "wisp" else 0.65
+				if kind == "turret":
+					a["fire_anim"] = 0.42
 			else:
 				cd = 0.20
 		a["cooldown"] = cd
@@ -1096,6 +1240,14 @@ func _step_projectiles(dt: float, chunk_mgr: ChunkManager, players: Dictionary, 
 		elif kind == "acid_flask":
 			vel.y += 380.0 * dt
 			p["vy"] = vel.y
+		elif kind == "spore_orb":
+			var t_pl: PlayerEntity = _find_nearest_player(pos, players)
+			if t_pl != null and t_pl.hp > 0.0:
+				var desired: Vector2 = (t_pl.pos - pos).normalized() * 115.0
+				vel = vel.lerp(desired, clampf(dt * 4.0, 0.0, 1.0)).normalized() * 115.0
+				p["vx"] = vel.x
+				p["vy"] = vel.y
+		var prev_pos: Vector2 = pos
 		pos += vel * dt
 		if kind == "shockwave" or kind == "electric_wave":
 			var gy: float = _find_ground_y(pos.x, pos.y, chunk_mgr)
@@ -1109,26 +1261,69 @@ func _step_projectiles(dt: float, chunk_mgr: ChunkManager, players: Dictionary, 
 		var hit_done: bool = false
 		if bool(p["owner_enemy"]):
 			if age >= float(p["delay"]):
+				var is_ground_spike: bool = (kind == "root_spike" or kind == "abyss_pillar")
+				var pr_rect: Rect2 = (
+					Rect2(pos.x - 12.0, pos.y - 32.0, 24.0, 44.0)
+					if is_ground_spike
+					else Rect2(pos.x - rad, pos.y - rad, rad * 2.0, rad * 2.0)
+				)
+				var hit_pids: Array = p.get("hit_pids", [])
+				var active_boss: EnemyEntity = get_active_boss()
+				var eff_dmg: float = float(p["dmg"]) * enemy_damage_mult * (active_boss.get_rage_damage_mult() if active_boss != null else 1.0)
 				for pl_val in players.values():
 					var pl: PlayerEntity = pl_val as PlayerEntity
+					if is_ground_spike and hit_pids.has(pl.peer_id):
+						continue
 					var p_rect: Rect2 = Rect2(pl.pos.x - PlayerEntity.HALF_W, pl.pos.y - PlayerEntity.HALF_H, PlayerEntity.WIDTH, PlayerEntity.HEIGHT)
-					var pr_rect: Rect2 = Rect2(pos.x - rad, pos.y - rad, rad * 2.0, rad * 2.0)
 					if p_rect.intersects(pr_rect):
-						var res: Dictionary = CombatSystem.resolve_damage_to_player(pl, float(p["dmg"]), bool(p["can_parry"]))
-						if str(res["result"]) == "parry":
-							events.append("PARRY!")
-						elif str(res["result"]) == "perfect_dodge":
-							events.append("ESQUIVA PERFEITA!")
-						hit_done = true
-						break
+						var res: Dictionary = CombatSystem.resolve_damage_to_player(pl, eff_dmg, bool(p["can_parry"]))
+						var r_type: String = str(res["result"])
+						if r_type == "parry":
+							_spawn_parry_spark(pos, pl.facing)
+							if active_boss != null:
+								active_boss.add_rage_stack(1)
+								var rp: int = int(roundf((active_boss.get_rage_damage_mult() - 1.0) * 100.0))
+								events.append("PARRY! Chefe irritado (Fúria x%d, +%d%% força)" % [active_boss.rage_stacks, rp])
+							else:
+								events.append("PARRY!")
+						elif r_type == "perfect_dodge" or (r_type == "dodged" and pl.dodge_timer > 0.0):
+							if active_boss != null:
+								active_boss.add_rage_stack(1)
+								var rpd: int = int(roundf((active_boss.get_rage_damage_mult() - 1.0) * 100.0))
+								if r_type == "perfect_dodge":
+									events.append("ESQUIVA PERFEITA! Chefe irritado (Fúria x%d, +%d%% força)" % [active_boss.rage_stacks, rpd])
+								else:
+									events.append("ESQUIVA! Chefe irritado (Fúria x%d)" % active_boss.rage_stacks)
+							else:
+								events.append("ESQUIVA PERFEITA!" if r_type == "perfect_dodge" else "ESQUIVA!")
+						elif r_type == "hit" or r_type == "dead":
+							if active_boss != null:
+								active_boss.reset_rage()
+						if is_ground_spike:
+							hit_pids.append(pl.peer_id)
+							p["hit_pids"] = hit_pids
+						else:
+							hit_done = true
+							break
 		else:
-			# Player projectile vs solid block or enemies
-			var tx: int = floori(pos.x / TILE_SIZE)
-			var ty: int = floori(pos.y / TILE_SIZE)
-			if chunk_mgr.is_solid_at(tx, ty):
+			# Player projectile vs solid block (swept check to tip) or enemies
+			var dir_n: Vector2 = vel.normalized() if vel.length_squared() > 0.01 else Vector2.RIGHT
+			var tip_off: float = 12.0 if kind == "arrow" else rad
+			var tip_pos: Vector2 = pos + dir_n * tip_off
+			var hit_solid: bool = false
+			var hit_pos: Vector2 = pos
+			for frac in [0.33, 0.66, 1.0]:
+				var sp: Vector2 = prev_pos.lerp(tip_pos, frac)
+				var stx: int = floori(sp.x / TILE_SIZE)
+				var sty: int = floori(sp.y / TILE_SIZE)
+				if chunk_mgr.is_solid_at(stx, sty):
+					hit_solid = true
+					hit_pos = sp
+					break
+			if hit_solid:
 				if kind == "acid_flask":
-					var pool_y: float = _find_ground_y(pos.x, pos.y - 8.0, chunk_mgr) - 4.0
-					spawn_zone("acid_pool", Vector2(pos.x, pool_y), 44.0, float(p["dmg"]) * 0.55, 5.5, int(p["owner_pid"]))
+					var pool_y: float = _find_ground_y(hit_pos.x, hit_pos.y - 8.0, chunk_mgr) - 4.0
+					spawn_zone("acid_pool", Vector2(hit_pos.x, pool_y), 44.0, float(p["dmg"]) * 0.55, 5.5, int(p["owner_pid"]))
 				hit_done = true
 			else:
 				for k in enemies.keys():
@@ -1136,7 +1331,22 @@ func _step_projectiles(dt: float, chunk_mgr: ChunkManager, players: Dictionary, 
 					var e_rect: Rect2 = Rect2(e.pos.x - e.half_w(), e.pos.y - e.half_h(), e.width, e.height)
 					var pr_rect: Rect2 = Rect2(pos.x - rad, pos.y - rad, rad * 2.0, rad * 2.0)
 					if e_rect.intersects(pr_rect):
+						var ranged_res: String = _resolve_boss_ranged_hit(e, p, players)
+						if ranged_res == "parry":
+							e.hurt_flash = 0.08
+							events.append("PARRY DO CHEFE! Projétil rebatido à distância!")
+							p["owner_enemy"] = true
+							p["can_parry"] = true
+							p["vx"] = -vel.x
+							p["vy"] = -vel.y * 0.4
+							p["dmg"] = maxf(10.0, float(p["dmg"]) * 0.5)
+							p["age"] = 0.0
+							p["delay"] = 0.08
+							p["max_age"] = 3.5
+							break
 						var dmg: float = float(p["dmg"]) * (1.8 if e.is_staggered() else 1.0)
+						if ranged_res == "resisted":
+							dmg *= BOSS_RANGED_RESIST_MULT
 						var kb: Vector2 = Vector2(signf(vel.x) * 90.0, -70.0)
 						var apply_res: Dictionary = e.apply_hit(dmg, float(p["stagger"]), kb)
 						if kind == "acid_flask":
@@ -1168,6 +1378,14 @@ func _handle_enemy_death(e: EnemyEntity, players: Dictionary, drop_mgr: DropMana
 		drop_mgr.spawn_drop("neo_crystal", 2, e.pos, Vector2(randf_range(-30.0, 30.0), -110.0), 0.1)
 		drop_mgr.spawn_drop("energy_elixir", 1, e.pos, Vector2(randf_range(-40.0, 40.0), -120.0), 0.1)
 	elif e.kind == "boss_ironroot_warden":
+		death_effects.append({
+			"kind": "boss_ironroot_warden",
+			"x": e.pos.x,
+			"y": e.pos.y + e.half_h(),
+			"facing": e.facing,
+			"age": 0.0,
+			"ttl": 2.3
+		})
 		drop_mgr.spawn_drop("ironroot_core", 1, e.pos, Vector2(-35.0, -140.0), 0.1)
 		drop_mgr.spawn_drop("ironroot_greatsword", 1, e.pos, Vector2(35.0, -140.0), 0.1)
 		drop_mgr.spawn_drop("iron_bar", 6, e.pos, Vector2(0.0, -130.0), 0.1)
@@ -1315,6 +1533,7 @@ func to_net_dict() -> Dictionary:
 		"projectiles": projectiles.duplicate(true),
 		"allies": allies.duplicate(true),
 		"zones": zones.duplicate(true),
+		"death_effects": death_effects.duplicate(true),
 		"boss_id": active_boss_id
 	}
 
@@ -1338,4 +1557,8 @@ func apply_net_dict(d: Dictionary) -> void:
 	for zn in d.get("zones", []):
 		if typeof(zn) == TYPE_DICTIONARY:
 			zones.append(zn)
+	death_effects.clear()
+	for fx in d.get("death_effects", []):
+		if typeof(fx) == TYPE_DICTIONARY:
+			death_effects.append(fx)
 	active_boss_id = int(d.get("boss_id", -1))

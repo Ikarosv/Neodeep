@@ -1,0 +1,62 @@
+{
+  "anchor": {
+    "x": 32,
+    "y": 62
+  },
+  "cellSize": {
+    "h": 64,
+    "w": 64
+  },
+  "id": "tree_oak_crowns",
+  "variants": [
+    {
+      "anchor": {
+        "x": 32,
+        "y": 62
+      },
+      "h": 64,
+      "index": 0,
+      "variant": "lush",
+      "w": 64,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "anchor": {
+        "x": 32,
+        "y": 62
+      },
+      "h": 64,
+      "index": 1,
+      "variant": "messy",
+      "w": 64,
+      "x": 64,
+      "y": 0
+    },
+    {
+      "anchor": {
+        "x": 32,
+        "y": 62
+      },
+      "h": 64,
+      "index": 2,
+      "variant": "bare",
+      "w": 64,
+      "x": 128,
+      "y": 0
+    },
+    {
+      "anchor": {
+        "x": 32,
+        "y": 62
+      },
+      "h": 64,
+      "index": 3,
+      "variant": "sapling",
+      "w": 64,
+      "x": 192,
+      "y": 0
+    }
+  ],
+  "variationCount": 4
+}

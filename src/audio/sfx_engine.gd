@@ -56,6 +56,12 @@ func _build_streams() -> void:
 	streams["heal"] = _synth_tone(520.0, 780.0, 0.16, "sine")
 	streams["hurt"] = _synth_tone(140.0, 60.0, 0.16, "square")
 	streams["boss_roar"] = _synth_tone(110.0, 55.0, 0.30, "square")
+	streams["bow"] = _synth_tone(580.0, 290.0, 0.09, "sine")
+	streams["magic"] = _synth_tone(640.0, 960.0, 0.14, "sine")
+	streams["dagger"] = _synth_tone(720.0, 340.0, 0.06, "square")
+	streams["heavy_swing"] = _synth_tone(240.0, 95.0, 0.16, "square")
+	streams["potion"] = _synth_tone(460.0, 740.0, 0.18, "sine")
+	streams["relic"] = _synth_tone(360.0, 880.0, 0.24, "sine")
 
 
 func _synth_tone(f0: float, f1: float, dur: float, wave: String) -> AudioStreamWAV:

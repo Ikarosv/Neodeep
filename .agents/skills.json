@@ -1,0 +1,12 @@
+{
+  "entries": [
+    {
+      "path": "~/.agents/skills-archive",
+      "include_only": [
+        "game-development",
+        "godot-gdscript-patterns",
+        "shader-programming-glsl"
+      ]
+    }
+  ]
+}

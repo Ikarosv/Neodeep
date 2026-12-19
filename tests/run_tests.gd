@@ -46,9 +46,22 @@ func _init() -> void:
 	_test_persistent_minions_and_boss_despawn()
 	_test_accessories_and_attributes_window()
 	_test_info_items_gate_clock_and_location()
+	_test_ui_polish_theme_slots_and_craft_filter()
+	_test_boss_rage_on_dodge_parry_and_reset_on_hit()
+	_test_world_type_scales_all_enemy_damage_and_persists()
+	_test_boss_ranged_parry_homing_orb_and_spikes()
+	_test_item_registry_templates_and_use_animations()
+	_test_inventory_drag_drop_trash_and_right_click_split()
+	_test_block_break_stages_and_crack_atlas()
+	_test_lote01_autotile_cracks_trees_parry()
+	_test_lote02_parallax_stations_slime_and_perf()
+	_test_terraria_viewport_culling_and_mp_spawn()
+	_test_persistent_mining_entity_lighting_and_buff_hud()
+	_test_lote03_underground_autotile_wraith_and_hitbox()
+	_test_lote04_and_lote05_icons_walls_buffs_solid_grass()
 
 	if _failures.is_empty():
-		print("ALL 38 TESTS PASSED")
+		print("ALL 51 TESTS PASSED")
 		quit(0)
 	else:
 		for f in _failures:
@@ -110,9 +123,55 @@ func _test_art_loader() -> void:
 			var base_w: int = int(parsed.get("baseSize", {}).get("w", 0))
 			var base_h: int = int(parsed.get("baseSize", {}).get("h", 0))
 			vj_meta_ok = is_equal_approx(float(parsed.get("scale", 0.0)), 1.0) and base_w == 80 and base_h == 64 and anims.has("idle") and anims.has("move") and anims.has("jump") and anims.has("dodge") and anims.has("attack")
+	var ir: Texture2D = ArtLoader.load_texture("res://assets/bosses/ironroot_warden/ironroot_warden_spritesheet.png")
+	var ir_path: String = ProjectSettings.globalize_path("res://assets/bosses/ironroot_warden/ironroot_warden_spritesheet.json")
+	var ir_file: FileAccess = FileAccess.open(ir_path, FileAccess.READ)
+	var ir_meta_ok: bool = false
+	if ir_file != null:
+		var parsed_ir: Variant = JSON.parse_string(ir_file.get_as_text())
+		ir_file.close()
+		if typeof(parsed_ir) == TYPE_DICTIONARY and str(parsed_ir.get("boss", "")) == "boss_ironroot_warden":
+			var ir_anims: Dictionary = parsed_ir.get("animations", {})
+			var ir_w: int = int(parsed_ir.get("baseSize", {}).get("w", 0))
+			var ir_h: int = int(parsed_ir.get("baseSize", {}).get("h", 0))
+			ir_meta_ok = (
+				is_equal_approx(float(parsed_ir.get("scale", 0.0)), 1.0)
+				and ir_w == 256 and ir_h == 224
+				and ir_anims.has("idle") and int(ir_anims["idle"].get("frameCount", 0)) == 4
+				and ir_anims.has("walk") and int(ir_anims["walk"].get("frameCount", 0)) == 6
+				and ir_anims.has("sweep_windup") and ir_anims.has("sweep_hit")
+				and ir_anims.has("slam_hold") and ir_anims.has("slam_impact")
+				and ir_anims.has("charge_windup") and ir_anims.has("charge_dash")
+				and ir_anims.has("stagger") and int(ir_anims["stagger"].get("frameCount", 0)) == 4 and ir_anims.has("phase2_roar")
+			)
+	var ir_sk: Texture2D = ArtLoader.load_texture("res://assets/bosses/ironroot_warden/ironroot_skills_spritesheet.png")
+	var ir_sk_path: String = ProjectSettings.globalize_path("res://assets/bosses/ironroot_warden/ironroot_skills_spritesheet.json")
+	var ir_sk_file: FileAccess = FileAccess.open(ir_sk_path, FileAccess.READ)
+	var ir_sk_ok: bool = false
+	if ir_sk_file != null:
+		var parsed_sk: Variant = JSON.parse_string(ir_sk_file.get_as_text())
+		ir_sk_file.close()
+		if typeof(parsed_sk) == TYPE_DICTIONARY:
+			var sk_map: Dictionary = parsed_sk.get("skills", {})
+			ir_sk_ok = sk_map.has("root_spike_telegraph") and sk_map.has("root_spike_active") and sk_map.has("shockwave") and sk_map.has("spore_orb")
+	var sw: Texture2D = ArtLoader.load_texture("res://assets/characters/viajante/viajante_sword_spritesheet.png")
+	var sw_path: String = ProjectSettings.globalize_path("res://assets/characters/viajante/viajante_sword_spritesheet.json")
+	var sw_file: FileAccess = FileAccess.open(sw_path, FileAccess.READ)
+	var sw_meta_ok: bool = false
+	if sw_file != null:
+		var parsed_sw: Variant = JSON.parse_string(sw_file.get_as_text())
+		sw_file.close()
+		if typeof(parsed_sw) == TYPE_DICTIONARY and str(parsed_sw.get("weapon_style", "")) == "sword":
+			var sw_anims: Dictionary = parsed_sw.get("animations", {})
+			sw_meta_ok = (
+				int(sw_anims.get("idle", {}).get("frameCount", 0)) == 4
+				and int(sw_anims.get("move", {}).get("frameCount", 0)) == 6
+				and int(sw_anims.get("jump", {}).get("frameCount", 0)) == 3
+				and int(sw_anims.get("attack", {}).get("frameCount", 0)) == 8
+			)
 	_assert(
-		ts != null and ts.get_width() == 128 and ts.get_height() == 64 and pl != null and pl.get_width() == 64 and pl.get_height() == 24 and it != null and it.get_width() == 128 and it.get_height() == 96 and eq != null and eq.get_width() == 256 and eq.get_height() == 160 and vj != null and vj.get_width() == 480 and vj.get_height() == 256 and vj_meta_ok,
-		"ArtLoader loads tileset.png, player.png, items.png (128x96), equipped_items.png (256x160), and Viajante (480x256 + JSON)"
+		ts != null and ts.get_width() == 128 and ts.get_height() == 64 and pl != null and pl.get_width() == 64 and pl.get_height() == 24 and it != null and it.get_width() == 128 and it.get_height() == 96 and eq != null and eq.get_width() == 256 and eq.get_height() == 160 and vj != null and vj.get_width() == 480 and vj.get_height() == 256 and vj_meta_ok and ir != null and ir.get_width() == 1536 and ir.get_height() == 1792 and ir_meta_ok and ir_sk != null and ir_sk.get_width() == 576 and ir_sk.get_height() == 288 and ir_sk_ok and sw != null and sw.get_width() == 640 and sw.get_height() == 256 and sw_meta_ok,
+		"ArtLoader loads tileset, player, items, equipped_items, Viajante (base + sword 640x256), and Boss 01 (1536x1792 + animated skills 576x288)"
 	)
 
 
@@ -1379,4 +1438,775 @@ func _test_info_items_gate_clock_and_location() -> void:
 	_assert(
 		hidden_without_items and watch_only_ok and compass_only_ok and both_ok,
 		"Clock and biome/depth remain hidden until Relógio Neo or Bússola de Bioma is carried/equipped"
+	)
+
+
+func _test_ui_polish_theme_slots_and_craft_filter() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var cm: ChunkManager = ChunkManager.new(777, dl, true)
+	var dn: DayNightCycle = DayNightCycle.new()
+	var sm: SettingsManager = SettingsManager.new()
+	var cs: CosmeticStore = CosmeticStore.new()
+	cs.load_catalog()
+
+	var hud: HudBuilder = HudBuilder.new()
+	root.add_child(hud)
+	hud.setup(sm, cs)
+	hud.show_hud()
+
+	var theme_ok: bool = hud.ui_theme != null and hud.ui_theme.has_stylebox("panel", "TooltipPanel")
+
+	var slots_crisp_ok: bool = hud.slot_buttons.size() == 9 and hud.inv_slot_buttons.size() == 36
+	for b in hud.slot_buttons:
+		if b.texture_filter != CanvasItem.TEXTURE_FILTER_NEAREST or not b.expand_icon:
+			slots_crisp_ok = false
+	for b in hud.inv_slot_buttons:
+		if b.texture_filter != CanvasItem.TEXTURE_FILTER_NEAREST or not b.expand_icon:
+			slots_crisp_ok = false
+
+	var p: PlayerEntity = PlayerEntity.new()
+	p.recalc_stats(dl)
+	p.selected_slot = 0
+	p.inventory.set_slot(0, "wood_pickaxe", 1)
+	p.inventory.set_slot(1, "wood_planks", 2)
+
+	hud.toggle_inventory()
+	hud.update_hud(p, dl, cm, dn, null, null, 1, 60)
+
+	var slot0_id: String = str(p.inventory.get_slot(0).get("id", ""))
+	var slot0_name: String = str(dl.get_item(slot0_id).get("name", ""))
+	var hotbar_lbl_ok: bool = hud.hotbar_item_label != null and hud.hotbar_item_label.visible and hud.hotbar_item_label.text == slot0_name
+
+	var all_count: int = hud.craft_list.get_child_count()
+	hud.toggle_craft_filter()
+	var filtered_on: bool = hud.craft_only_ready
+	var ready_count: int = hud.craft_list.get_child_count()
+	var only_enabled_ok: bool = ready_count > 0 and ready_count < all_count
+	for ch in hud.craft_list.get_children():
+		var cb: Button = ch as Button
+		if cb == null or cb.disabled:
+			only_enabled_ok = false
+
+	hud.toggle_craft_filter()
+	var restored_ok: bool = (not hud.craft_only_ready) and hud.craft_list.get_child_count() == all_count
+
+	hud.queue_free()
+	_assert(
+		theme_ok and slots_crisp_ok and hotbar_lbl_ok and filtered_on and only_enabled_ok and restored_ok,
+		"UI polish: custom TooltipPanel theme, crisp pixel-art slots, active hotbar label and craft filter"
+	)
+
+
+func _test_boss_rage_on_dodge_parry_and_reset_on_hit() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var em: EnemyManager = EnemyManager.new()
+	var p: PlayerEntity = PlayerEntity.new()
+	p.recalc_stats(dl)
+	p.pos = Vector2(120.0, 120.0)
+	p.hp = p.max_hp
+	var players: Dictionary = {1: p}
+	var boss: EnemyEntity = em.spawn_boss_ironroot(p.pos, 1, dl)
+	var events: Array[String] = []
+
+	# 1. Parry raises rage to 1 (1.15x)
+	p.parry_window = 0.20
+	boss.attack_did_hit = false
+	em._boss_hit_box(boss, p.pos, Vector2(30.0, 30.0), 20.0, true, players, events)
+	var after_parry_ok: bool = boss.rage_stacks == 1 and is_equal_approx(boss.get_rage_damage_mult(), 1.15)
+
+	# 2. Dodge raises rage to 2 (1.30x)
+	p.parry_window = 0.0
+	p.iframe_timer = 0.20
+	p.dodge_timer = 0.20
+	boss.attack_did_hit = false
+	em._boss_hit_box(boss, p.pos, Vector2(30.0, 30.0), 20.0, true, players, events)
+	var after_dodge_ok: bool = boss.rage_stacks == 2 and is_equal_approx(boss.get_rage_damage_mult(), 1.30)
+
+	# 3. Direct hit with 2 stacks deals > base damage and resets rage to 0
+	p.iframe_timer = 0.0
+	p.dodge_timer = 0.0
+	p.hurt_timer = 0.0
+	var hp_before: float = p.hp
+	boss.attack_did_hit = false
+	em._boss_hit_box(boss, p.pos, Vector2(30.0, 30.0), 20.0, true, players, events)
+	var dmg_enraged: float = hp_before - p.hp
+	var reset_ok: bool = boss.rage_stacks == 0 and is_equal_approx(boss.get_rage_damage_mult(), 1.0)
+
+	# Compare with un-enraged base hit
+	p.hp = p.max_hp
+	p.hurt_timer = 0.0
+	boss.attack_did_hit = false
+	em._boss_hit_box(boss, p.pos, Vector2(30.0, 30.0), 20.0, true, players, events)
+	var dmg_base: float = p.max_hp - p.hp
+	var harder_hit_ok: bool = dmg_enraged > dmg_base
+
+	# 4. Network serialization preserves rage stacks
+	boss.add_rage_stack(3)
+	var synced_boss: EnemyEntity = EnemyEntity.from_net_dict(boss.to_net_dict())
+	var net_ok: bool = synced_boss.rage_stacks == 3
+
+	_assert(
+		after_parry_ok and after_dodge_ok and harder_hit_ok and reset_ok and net_ok,
+		"Boss rage increases on parry/dodge, amplifies hit damage, resets on hit, and syncs via net dict"
+	)
+
+
+func _test_world_type_scales_all_enemy_damage_and_persists() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var results: Array[float] = []
+	var boss_results: Array[float] = []
+
+	for wt in ["exploration", "standard", "abyssal", "cataclysm"]:
+		var em: EnemyManager = EnemyManager.new()
+		em.set_world_type(wt)
+		var p: PlayerEntity = PlayerEntity.new()
+		p.recalc_stats(dl)
+		p.pos = Vector2(100.0, 100.0)
+		p.hp = 500.0
+		p.max_hp = 500.0
+		var slime: EnemyEntity = em.spawn_enemy("slime_voltaic", p.pos, 1, dl)
+		var events: Array[String] = []
+		em._check_contact_damage(slime, {1: p}, 20.0, false, events)
+		results.append(500.0 - p.hp)
+
+		p.hp = 500.0
+		p.hurt_timer = 0.0
+		var boss: EnemyEntity = em.spawn_boss_ironroot(p.pos, 1, dl)
+		boss.attack_did_hit = false
+		em._boss_hit_box(boss, p.pos, Vector2(30.0, 30.0), 20.0, false, {1: p}, events)
+		boss_results.append(500.0 - p.hp)
+
+	var scaling_ok: bool = (
+		results[0] < results[1] and results[1] < results[2] and results[2] < results[3]
+		and boss_results[0] < boss_results[1] and boss_results[1] < boss_results[2] and boss_results[2] < boss_results[3]
+	)
+
+	var tmp_dir: String = "res://tmp_test_saves_wt"
+	var ns1: NetSession = NetSession.new()
+	ns1.setup(dl)
+	ns1.start_solo(1234, false, "abyssal")
+	var saved: bool = SaveManager.save_game(ns1, "wt_slot", tmp_dir)
+
+	var ns2: NetSession = NetSession.new()
+	ns2.setup(dl)
+	var loaded: bool = SaveManager.load_game(ns2, "wt_slot", tmp_dir)
+	var persist_ok: bool = saved and loaded and ns2.world_type == "abyssal" and is_equal_approx(ns2.enemy_mgr.enemy_damage_mult, 1.40)
+
+	var save_path: String = ProjectSettings.globalize_path(SaveManager.get_save_path("wt_slot", tmp_dir))
+	if FileAccess.file_exists(save_path):
+		DirAccess.remove_absolute(save_path)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(tmp_dir))
+	ns1.free()
+	ns2.free()
+
+	_assert(
+		scaling_ok and persist_ok,
+		"World type scales common & boss enemy damage and persists via SaveManager"
+	)
+
+
+func _test_boss_ranged_parry_homing_orb_and_spikes() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var cm: ChunkManager = ChunkManager.new(777, dl, true)
+	cm.ensure_chunks_around(Vector2(0, 0), 2)
+	var em: EnemyManager = EnemyManager.new()
+	var p: PlayerEntity = PlayerEntity.new()
+	p.peer_id = 1
+	p.recalc_stats(dl)
+	p.pos = Vector2(200.0, 200.0)
+	p.hp = p.max_hp
+	var players: Dictionary = {1: p}
+	var events: Array[String] = []
+
+	# 1. spore_orb homes toward player and lasts 4.5s
+	em._spawn_boss_hazard("spore_orb", Vector2(0.0, 200.0), Vector2(0.0, -100.0), 18.0, 0.0, false)
+	var orb_ttl_ok: bool = is_equal_approx(float(em.projectiles[0]["max_age"]), 4.5)
+	em._step_projectiles(0.25, cm, players, null, events)
+	var orb_homed_ok: bool = not em.projectiles.is_empty() and float(em.projectiles[0]["vx"]) > 20.0
+	em.projectiles.clear()
+
+	# 2. root_spike lasts delay + 0.65s, hits player once and stays active until expiration
+	em._spawn_boss_hazard("root_spike", p.pos, Vector2.ZERO, 24.0, 0.28, false)
+	var spike_ttl_ok: bool = is_equal_approx(float(em.projectiles[0]["max_age"]), 0.28 + 0.65)
+	var hp0: float = p.hp
+	em._step_projectiles(0.35, cm, players, null, events)
+	var spike_hit_once_ok: bool = p.hp < hp0 and not em.projectiles.is_empty()
+	p.hurt_timer = 0.0
+	var hp1: float = p.hp
+	em._step_projectiles(0.10, cm, players, null, events)
+	var spike_no_double_hit_ok: bool = is_equal_approx(p.hp, hp1) and not em.projectiles.is_empty()
+	em.projectiles.clear()
+
+	# 3. Boss ranged parry (60% at >= 150px) & ranged resistance (55%) vs close/staggered normal
+	var boss: EnemyEntity = em.spawn_boss_ironroot(Vector2(0.0, 200.0), 1, dl)
+	boss.pos = Vector2(0.0, 200.0)
+	var far_proj: Dictionary = {"owner_pid": 1, "ox": 200.0, "oy": 200.0}
+	var parry_ok: bool = em._resolve_boss_ranged_hit(boss, far_proj, players, 0.3) == "parry"
+	var resist_ok: bool = em._resolve_boss_ranged_hit(boss, far_proj, players, 0.8) == "resisted"
+	p.pos = Vector2(80.0, 200.0)
+	var close_ok: bool = em._resolve_boss_ranged_hit(boss, far_proj, players, 0.1) == "normal"
+	p.pos = Vector2(200.0, 200.0)
+	boss.stagger_timer = 1.5
+	var stagger_ok: bool = em._resolve_boss_ranged_hit(boss, far_proj, players, 0.1) == "normal"
+
+	# 4. phase2_roar never sets telegraph_color = crimson
+	boss.stagger_timer = 0.0
+	boss.phase2_triggered = false
+	boss.apply_hit(boss.max_hp * 0.6, 0.0, Vector2.ZERO)
+	var no_crimson_roar: bool = boss.state == "phase2_roar" and boss.telegraph_color != "crimson"
+
+	_assert(
+		orb_ttl_ok and orb_homed_ok and spike_ttl_ok and spike_hit_once_ok and spike_no_double_hit_ok and parry_ok and resist_ok and close_ok and stagger_ok and no_crimson_roar,
+		"Boss homing orb, persistent ground spike, 60%% ranged parry/55%% resist, and no idle crimson roar"
+	)
+
+
+func _test_item_registry_templates_and_use_animations() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+
+	var sw: Dictionary = dl.register_item({"id": "test_katana", "name": "Katana Teste", "template": "sword", "tier": 2, "damage": 22})
+	var bow: Dictionary = dl.register_item({"id": "test_bow", "name": "Arco Teste", "template": "bow", "tier": 1, "damage": 16})
+	var stf: Dictionary = dl.register_item({"id": "test_staff", "name": "Cajado Teste", "template": "staff", "tier": 2, "damage": 20})
+	var pot: Dictionary = dl.register_item({"id": "test_pot", "name": "Poção Teste", "template": "potion_hp", "tier": 1, "heal": 60})
+	var seal: Dictionary = dl.register_item({"id": "test_seal", "name": "Selo Teste", "template": "boss_seal", "tier": 2, "summon_boss": "boss_ironroot_warden"})
+
+	var tpl_ok: bool = (
+		str(sw.get("kind", "")) == "weapon" and str(sw.get("use_style", "")) == "swing" and str(sw.get("vfx", "")) == "slash" and str(sw.get("sfx", "")) == "swing"
+		and str(bow.get("projectile_kind", "")) == "arrow" and str(bow.get("use_style", "")) == "bow_draw" and str(bow.get("sfx", "")) == "bow"
+		and str(stf.get("projectile_kind", "")) == "spark_bolt" and str(stf.get("use_style", "")) == "cast_raise" and str(stf.get("sfx", "")) == "magic"
+		and str(pot.get("kind", "")) == "consumable" and str(pot.get("use_style", "")) == "drink" and str(pot.get("vfx", "")) == "consume_heal" and int(pot.get("heal", 0)) == 60
+		and str(seal.get("kind", "")) == "summon" and str(seal.get("use_style", "")) == "raise_channel" and str(seal.get("vfx", "")) == "relic_burst"
+		and float(pot.get("use_duration", 0.0)) > 0.2 and not str(sw.get("description", "")).is_empty()
+	)
+
+	var ns: NetSession = NetSession.new()
+	root.add_child(ns)
+	ns.setup(dl)
+	ns.start_solo(777, true)
+	var lp: PlayerEntity = ns.get_local_player()
+	lp.selected_slot = 5
+	lp.inventory.set_slot(5, "minor_hp_potion", 1)
+	lp.hp = lp.max_hp * 0.5
+	ns.request_attack(lp.pos)
+	var pot_anim_ok: bool = lp.attack_anim_timer > 0.0 and lp.last_used_item_id == "minor_hp_potion"
+
+	lp.attack_anim_timer = 0.0
+	lp.inventory.set_slot(5, "ironroot_core", 1)
+	ns.request_attack(lp.pos)
+	var core_anim_ok: bool = lp.attack_anim_timer > 0.0 and lp.last_used_item_id == "ironroot_core"
+	ns.free()
+
+	var sfx: SfxEngine = SfxEngine.new()
+	root.add_child(sfx)
+	sfx.setup(0.5)
+	var sfx_ok: bool = (
+		sfx.streams.has("bow") and sfx.streams.has("magic") and sfx.streams.has("dagger")
+		and sfx.streams.has("heavy_swing") and sfx.streams.has("potion") and sfx.streams.has("relic")
+	)
+	sfx.free()
+
+	_assert(
+		tpl_ok and pot_anim_ok and core_anim_ok and sfx_ok,
+		"ItemRegistry templates auto-fill weapon/usable metadata, trigger use anims (incl. last stack), and synthesize SFX"
+	)
+
+
+func _test_inventory_drag_drop_trash_and_right_click_split() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var ns: NetSession = NetSession.new()
+	root.add_child(ns)
+	ns.setup(dl)
+	ns.start_solo(777, true)
+	var lp: PlayerEntity = ns.get_local_player()
+	var inv: Inventory = lp.inventory
+
+	inv.set_slot(10, "wood_planks", 10)
+	inv.set_slot(11, "torch", 5)
+
+	# 1. Pick up stack and swap/replace onto another slot
+	inv.cursor_left_click_slot(10, dl)
+	var picked_ok: bool = str(inv.cursor_item["id"]) == "wood_planks" and int(inv.cursor_item["count"]) == 10 and int(inv.get_slot(10)["count"]) == 0
+	inv.cursor_left_click_slot(11, dl)
+	var swap_ok: bool = str(inv.get_slot(11)["id"]) == "wood_planks" and int(inv.get_slot(11)["count"]) == 10 and str(inv.cursor_item["id"]) == "torch" and int(inv.cursor_item["count"]) == 5
+	inv.cursor_left_click_slot(10, dl)
+
+	# 2. Right-click take-one repeatedly (1+ into hand)
+	var r1: bool = inv.take_one_to_cursor(11, dl)
+	var r2: bool = inv.take_one_to_cursor(11, dl)
+	var r3: bool = inv.take_one_to_cursor(11, dl)
+	var split_ok: bool = r1 and r2 and r3 and str(inv.cursor_item["id"]) == "wood_planks" and int(inv.cursor_item["count"]) == 3 and int(inv.get_slot(11)["count"]) == 7
+
+	# 3. Trash slot overwrites previous trashed item (destroying it permanently)
+	inv.click_trash_slot() # moves 3 wood_planks to trash
+	var trash1_ok: bool = str(inv.trash_slot["id"]) == "wood_planks" and int(inv.trash_slot["count"]) == 3 and not inv.has_cursor_item()
+	inv.trash_slot_item(10) # overwrites trash with 5 torches (wood_planks destroyed)
+	var trash2_ok: bool = str(inv.trash_slot["id"]) == "torch" and int(inv.trash_slot["count"]) == 5 and int(inv.get_slot(10)["count"]) == 0
+	# Recover torch from trash back to cursor and put in slot 10
+	inv.click_trash_slot()
+	var recover_ok: bool = str(inv.cursor_item["id"]) == "torch" and int(inv.cursor_item["count"]) == 5 and not inv.has_trash_item()
+
+	# 4. Drop cursor outside inventory spawns physical drop of the full stack
+	var drops_before: int = ns.drop_mgr.drops.size()
+	ns.request_drop_cursor()
+	var dropped_item_ok: bool = not inv.has_cursor_item() and ns.drop_mgr.drops.size() == drops_before + 1
+	var last_drop_cnt: int = 0
+	for d_val in ns.drop_mgr.drops.values():
+		if str(d_val.item_id) == "torch":
+			last_drop_cnt = int(d_val.count)
+	dropped_item_ok = dropped_item_ok and last_drop_cnt == 5
+
+	# 5. Closing inventory returns cursor stack safely
+	inv.cursor_left_click_slot(11, dl) # holds 7 wood_planks
+	ns.request_return_cursor()
+	var return_ok: bool = not inv.has_cursor_item() and inv.count_item("wood_planks") >= 7
+
+	ns.free()
+	_assert(
+		picked_ok and swap_ok and split_ok and trash1_ok and trash2_ok and recover_ok and dropped_item_ok and return_ok,
+		"Inventory drag-drop swap, RMB 1+ split, recoverable/overwrite trash (Delete), drop cursor stack, and return on close"
+	)
+
+
+func _test_block_break_stages_and_crack_atlas() -> void:
+	var names_ok: bool = WorldRenderer.BREAK_STAGE_NAMES == ["iniciando", "iniciando_medio", "meio", "quase_quebrando"]
+	var stages_ok: bool = (
+		WorldRenderer.get_break_stage(0.0) == -1
+		and WorldRenderer.get_break_stage(0.10) == 0
+		and WorldRenderer.get_break_stage(0.35) == 1
+		and WorldRenderer.get_break_stage(0.60) == 2
+		and WorldRenderer.get_break_stage(0.85) == 3
+	)
+	var tex: Texture2D = WorldRenderer._build_procedural_crack_atlas()
+	var img: Image = tex.get_image() if tex != null else null
+	var dims_ok: bool = tex != null and tex.get_width() == 64 and tex.get_height() == 16 and img != null
+	var counts: Array[int] = [0, 0, 0, 0]
+	if dims_ok:
+		for st in range(4):
+			for y in range(16):
+				for x in range(16):
+					if img.get_pixel(st * 16 + x, y).a > 0.1:
+						counts[st] += 1
+	var monotonic_ok: bool = counts[0] > 0 and counts[0] < counts[1] and counts[1] < counts[2] and counts[2] < counts[3]
+
+	_assert(
+		names_ok and stages_ok and dims_ok and monotonic_ok,
+		"Block breaking displays 4 progressive pixel-art crack stages (iniciando, iniciando_medio, meio, quase_quebrando)"
+	)
+
+
+func _test_lote01_autotile_cracks_trees_parry() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+
+	# 1. Organic 16-mask autotile atlases (dirt, stone, grass)
+	var outline_col: Color = Color(0.078, 0.063, 0.125, 1.0)
+	var autotile_ok: bool = true
+	for entry in [
+		{"path": "res://assets/tiles/dirt_variations.png", "preserve_top": false},
+		{"path": "res://assets/tiles/stone_variations.png", "preserve_top": false},
+		{"path": "res://assets/tiles/grass_variations.png", "preserve_top": false}
+	]:
+		var src_tex: Texture2D = ArtLoader.load_texture(str(entry["path"]))
+		var baked: ImageTexture = ArtLoader.build_organic_autotile_atlas(src_tex, bool(entry["preserve_top"]))
+		if baked == null or baked.get_width() != 256 or baked.get_height() != 64:
+			autotile_ok = false
+			continue
+		var img: Image = baked.get_image()
+		# Mask 15 (all 4 neighbors solid): bottom edge (y=15) must remain fully opaque (zero gaps)
+		var m15_ox: int = 15 * 16
+		for x in range(16):
+			if img.get_pixel(m15_ox + x, 15).a < 0.99:
+				autotile_ok = false
+		# Mask 0 (all exposed): bottom edge must have #141020 outline pixels
+		var found_outline: bool = false
+		for x in range(2, 14):
+			var c: Color = img.get_pixel(x, 15)
+			if c.a > 0.9 and absf(c.r - outline_col.r) < 0.02 and absf(c.g - outline_col.g) < 0.02 and absf(c.b - outline_col.b) < 0.02:
+				found_outline = true
+				break
+		if not found_outline:
+			autotile_ok = false
+		# Grass with topTransparent (mask 14: N exposed, E/S/W solid) must keep transparent top row (no solid #141020 line)
+		if bool(entry["preserve_top"]):
+			var m14_ox: int = 14 * 16
+			var top_transparent_cnt: int = 0
+			var top_outline_cnt: int = 0
+			for x in range(16):
+				var tc: Color = img.get_pixel(m14_ox + x, 0)
+				if tc.a < 0.1:
+					top_transparent_cnt += 1
+				elif absf(tc.r - outline_col.r) < 0.02 and absf(tc.g - outline_col.g) < 0.02 and absf(tc.b - outline_col.b) < 0.02:
+					top_outline_cnt += 1
+			if top_transparent_cnt == 0 or top_outline_cnt >= 16:
+				autotile_ok = false
+
+	# Deterministic variations + cycling + SaveManager persistence
+	var v_det_a: int = WorldGenerator.get_tile_variation(12, 34, 2026)
+	var v_det_b: int = WorldGenerator.get_tile_variation(12, 34, 2026)
+	var v_range_ok: bool = v_det_a == v_det_b and v_det_a >= 0 and v_det_a <= 3
+
+	var ns: NetSession = NetSession.new()
+	root.add_child(ns)
+	ns.setup(dl)
+	ns.start_solo(2026, true, "standard")
+	var lp: PlayerEntity = ns.get_local_player()
+	var c0: int = lp.cycle_place_variant()
+	var c1: int = lp.cycle_place_variant()
+	var c2: int = lp.cycle_place_variant()
+	var c3: int = lp.cycle_place_variant()
+	var cycle_ok: bool = c0 == 1 and c1 == 2 and c2 == 3 and c3 == 0
+
+	var dirt_id: int = dl.get_block_id("dirt")
+	ns.chunk_mgr.set_block_at(5, 1, dirt_id, true, 3)
+	var tmp_dir: String = "res://tmp_test_saves"
+	var saved: bool = SaveManager.save_game(ns, "lote01_test", tmp_dir)
+	ns.stop_session()
+	var loaded: bool = SaveManager.load_game(ns, "lote01_test", tmp_dir)
+	var var_persisted: bool = saved and loaded and ns.chunk_mgr.get_variant_at(5, 1) == 3
+	ns.stop_session()
+	ns.queue_free()
+
+	# Clean up temp save
+	var abs_tmp: String = ProjectSettings.globalize_path(tmp_dir)
+	var abs_file: String = ProjectSettings.globalize_path(SaveManager.get_save_path("lote01_test", tmp_dir))
+	if FileAccess.file_exists(abs_file):
+		DirAccess.remove_absolute(abs_file)
+	if DirAccess.dir_exists_absolute(abs_tmp):
+		DirAccess.remove_absolute(abs_tmp)
+
+	# 2-4. WorldRenderer asset loading (cracks, modular trees, parry sheet, parry spark)
+	var wr: WorldRenderer = WorldRenderer.new()
+	wr.setup(dl)
+	var assets_ok: bool = (
+		wr._crack_tex != null and wr._crack_tex.get_width() == 64 and wr._crack_tex.get_height() == 16
+		and wr._tree_trunks_tex != null and wr._tree_trunks_tex.get_width() == 96 and wr._tree_trunks_tex.get_height() == 32
+		and wr._tree_crowns_tex != null and wr._tree_crowns_tex.get_width() == 256 and wr._tree_crowns_tex.get_height() == 64
+		and wr._viajante_parry_tex != null and wr._viajante_parry_tex.get_width() == 320 and wr._viajante_parry_tex.get_height() == 64
+		and wr._vfx_sheets.has("parry_spark")
+		and (wr._vfx_sheets["parry_spark"]["tex"] as Texture2D).get_width() == 128
+		and (wr._vfx_sheets["parry_spark"]["tex"] as Texture2D).get_height() == 32
+		and wr._autotile_source_by_block_id.size() >= 3
+		and wr._wall_source_by_block_id.size() == 2
+		and wr.tree_overlay != null
+	)
+	var wall_src_tex: Texture2D = ArtLoader.load_texture("res://assets/tiles/dirt_variations.png")
+	var wall_atlas: ImageTexture = ArtLoader.build_wall_variation_atlas(wall_src_tex)
+	var wall_atlas_ok: bool = wall_atlas != null and wall_atlas.get_width() == 64 and wall_atlas.get_height() == 32
+	if wall_atlas_ok:
+		var wimg: Image = wall_atlas.get_image()
+		for x in range(16):
+			if wimg.get_pixel(x, 0).a < 0.99:
+				wall_atlas_ok = false
+			if wimg.get_pixel(x, 16).a > 0.01 or wimg.get_pixel(x, 17).a > 0.01:
+				wall_atlas_ok = false
+			if wimg.get_pixel(x, 18).a < 0.99:
+				wall_atlas_ok = false
+	assets_ok = assets_ok and wall_atlas_ok
+	wr.free()
+
+	# 4b. Successful parry spawns parry_spark in death_effects
+	var em: EnemyManager = EnemyManager.new()
+	var test_pl: PlayerEntity = PlayerEntity.new()
+	test_pl.pos = Vector2(0.0, 0.0)
+	test_pl.facing = 1
+	test_pl.parry_window = PlayerEntity.PARRY_DURATION
+	var boss: EnemyEntity = EnemyEntity.new()
+	boss.is_boss = true
+	boss.pos = Vector2(20.0, 0.0)
+	var evs: Array[String] = []
+	em._boss_hit_box(boss, Vector2(0.0, 0.0), Vector2(40.0, 40.0), 20.0, true, {1: test_pl}, evs)
+	var spark_ok: bool = false
+	for fx in em.death_effects:
+		if str(fx.get("kind", "")) == "parry_spark":
+			spark_ok = true
+			break
+
+	_assert(
+		autotile_ok and v_range_ok and cycle_ok and var_persisted and assets_ok and spark_ok,
+		"Lote 01: organic 16-mask autotile + variant persistence, crack sheet, modular trees, parry sheet & spark"
+	)
+
+
+func _test_lote02_parallax_stations_slime_and_perf() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+
+	var wr: WorldRenderer = WorldRenderer.new()
+	wr.setup(dl)
+
+	var bg_ok: bool = wr._bg_surface_tex != null and wr._bg_surface_tex.get_width() == 480 and wr._bg_surface_tex.get_height() == 270
+	var stations_ok: bool = (
+		wr._stations_tex != null and wr._stations_tex.get_width() == 96 and wr._stations_tex.get_height() == 32
+		and wr._station_src_by_block_id.size() == 3
+		and wr._station_src_by_block_id.has(dl.get_block_id("workbench"))
+		and wr._station_src_by_block_id.has(dl.get_block_id("furnace"))
+		and wr._station_src_by_block_id.has(dl.get_block_id("wood_chest"))
+	)
+	var sl_anims: Dictionary = wr._slime_meta.get("animations", {})
+	var slime_ok: bool = (
+		wr._slime_tex != null and wr._slime_tex.get_width() == 128 and wr._slime_tex.get_height() == 32
+		and sl_anims.has("idle") and sl_anims.has("squash") and sl_anims.has("hop") and sl_anims.has("zap")
+	)
+
+	var cm: ChunkManager = ChunkManager.new(2026, dl, true)
+	var ch: Chunk = cm.get_or_create_chunk(Vector2i(0, 0))
+	var v_before: int = ch.light_version
+	var wb_id: int = dl.get_block_id("workbench")
+	cm.set_block_at(4, 1, wb_id, true)
+	var v_after: int = ch.light_version
+	var ver_ok: bool = v_after > v_before
+
+	wr.sync_world(cm, {}, {}, {}, [], [], [], Vector2(64.0, 16.0), Vector2i.ZERO, false)
+	var cache_ok: bool = false
+	if wr._chunk_light_cache.has(Vector2i(0, 0)) and wr._chunk_prop_cache.has(Vector2i(0, 0)):
+		var l_tex: Texture2D = wr._chunk_light_cache[Vector2i(0, 0)]["tex"] as Texture2D
+		var p_stations: Array = wr._chunk_prop_cache[Vector2i(0, 0)]["stations"]
+		cache_ok = l_tex != null and l_tex.get_width() == 32 and l_tex.get_height() == 32 and p_stations.size() == 1
+
+	wr.free()
+	_assert(
+		bg_ok and stations_ok and slime_ok and ver_ok and cache_ok,
+		"Lote 02: parallax bg, surface stations 32x32, slime voltaic anim sheet & chunk light/prop caching"
+	)
+
+
+func _test_terraria_viewport_culling_and_mp_spawn() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+	var cm: ChunkManager = ChunkManager.new(2026, dl, true)
+	cm.get_or_create_chunk(Vector2i(0, 0))
+	cm.get_or_create_chunk(Vector2i(10, 0))
+
+	var wr: WorldRenderer = WorldRenderer.new()
+	wr.setup(dl)
+	# Sync only near chunk (0, 0) -> distant multiplayer chunk (10, 0) must NOT be rendered/cached
+	var local_view: Rect2 = Rect2(Vector2(-120.0, -80.0), Vector2(400.0, 240.0))
+	wr.sync_world(cm, {}, {}, {}, [], [], [], Vector2(80.0, 40.0), Vector2i.ZERO, false, true, [], [], {}, [], [], {}, [], local_view)
+	var culled_ok: bool = (
+		wr._rendered_chunks.has(Vector2i(0, 0))
+		and not wr._rendered_chunks.has(Vector2i(10, 0))
+		and wr._chunk_light_cache.has(Vector2i(0, 0))
+		and not wr._chunk_light_cache.has(Vector2i(10, 0))
+		and not wr._chunk_prop_cache.has(Vector2i(10, 0))
+	)
+
+	# Move viewport to chunk (10, 0) -> chunk (0, 0) must be evicted from render/light/prop caches
+	var far_x: float = 10.0 * float(Chunk.SIZE * 16) + 128.0
+	var far_view: Rect2 = Rect2(Vector2(far_x - 200.0, -80.0), Vector2(400.0, 240.0))
+	wr.sync_world(cm, {}, {}, {}, [], [], [], Vector2(far_x, 40.0), Vector2i.ZERO, false, true, [], [], {}, [], [], {}, [], far_view)
+	var evicted_ok: bool = (
+		wr._rendered_chunks.has(Vector2i(10, 0))
+		and not wr._rendered_chunks.has(Vector2i(0, 0))
+		and not wr._chunk_light_cache.has(Vector2i(0, 0))
+		and not wr._chunk_prop_cache.has(Vector2i(0, 0))
+	)
+	wr.free()
+
+	# Multiplayer offscreen spawn guard + despawn distance
+	var em: EnemyManager = EnemyManager.new()
+	var p1: PlayerEntity = PlayerEntity.new()
+	p1.peer_id = 1
+	p1.pos = Vector2(0.0, 0.0)
+	var p2: PlayerEntity = PlayerEntity.new()
+	p2.peer_id = 2
+	p2.pos = Vector2(1000.0, 0.0)
+	var mp_players: Dictionary = {1: p1, 2: p2}
+	var spawn_blocked_p2: bool = not em._is_offscreen_for_all(Vector2(900.0, 0.0), mp_players)
+	var spawn_allowed_mid: bool = em._is_offscreen_for_all(Vector2(500.0, 0.0), mp_players)
+
+	var far_enemy: EnemyEntity = em.spawn_enemy("slime_voltaic", Vector2(p2.pos.x + EnemyManager.DESPAWN_DIST_PX + 100.0, 0.0), 2)
+	em.step(0.016, cm, mp_players, null, null, dl, true)
+	var despawn_ok: bool = not em.enemies.has(far_enemy.id)
+
+	_assert(
+		culled_ok and evicted_ok and spawn_blocked_p2 and spawn_allowed_mid and despawn_ok,
+		"Terraria-style viewport culling, distant chunk eviction & multiplayer offscreen spawn/despawn"
+	)
+
+
+func _test_persistent_mining_entity_lighting_and_buff_hud() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+
+	# 1. Persistent multi-block breaking + TTL + silent pickaxe-on-wall
+	var ns: NetSession = NetSession.new()
+	root.add_child(ns)
+	ns.setup(dl)
+	ns.start_solo(2026, true, "standard")
+	var lp: PlayerEntity = ns.get_local_player()
+	var stone_id: int = dl.get_block_id("stone")
+	var tx_a: int = floori(lp.pos.x / 16.0) + 1
+	var tx_b: int = tx_a + 1
+	var ty: int = floori(lp.pos.y / 16.0)
+	ns.chunk_mgr.set_block_at(tx_a, ty, stone_id, true)
+	ns.chunk_mgr.set_block_at(tx_b, ty, stone_id, true)
+	lp.inventory.set_slot(0, "wood_pickaxe", 1)
+	lp.selected_slot = 0
+
+	ns.request_mine_tile(tx_a, ty)
+	ns.request_mine_tile(tx_b, ty)
+	var multi_ok: bool = ns.block_damage.has(Vector2i(tx_a, ty)) and ns.block_damage.has(Vector2i(tx_b, ty)) and ns.get_damaged_blocks().size() == 2
+
+	# Decay expires damage after BLOCK_DAMAGE_TTL
+	ns._step_block_damage(NetSession.BLOCK_DAMAGE_TTL + 0.5)
+	var ttl_ok: bool = ns.block_damage.is_empty()
+
+	# Silent pickaxe on wall (no feedback emitted)
+	var got_wall_msg: Array[bool] = [false]
+	ns.feedback_message.connect(func(_m: String) -> void: got_wall_msg[0] = true)
+	ns.chunk_mgr.set_block_at(tx_a, ty, 0, true)
+	ns.chunk_mgr.set_wall_at(tx_a, ty, dl.get_block_id("wood_wall"), true)
+	ns.request_mine_tile(tx_a, ty)
+	var silent_wall_ok: bool = not got_wall_msg[0] and ns.chunk_mgr.get_wall_at(tx_a, ty) == dl.get_block_id("wood_wall")
+
+	# 2. Nighttime grass top darkening + entity light sampling
+	var wr: WorldRenderer = WorldRenderer.new()
+	wr.setup(dl)
+	ns.chunk_mgr.update_ambient_sky(Color(0.10, 0.12, 0.22, 1.0))
+	var ch: Chunk = ns.chunk_mgr.get_or_create_chunk(Vector2i(0, 0))
+	wr._chunk_mgr = ns.chunk_mgr
+	wr._sync_chunk_light_cache(ch, true)
+	var surf_y: int = ns.chunk_mgr.world_gen.get_surface_y(0)
+	var g_entry: Dictionary = wr._chunk_light_cache.get(Vector2i(0, 0), {})
+	var g_img: Image = g_entry.get("img", null) as Image
+	var night_grass_ok: bool = g_img != null and g_img.get_pixel(0, surf_y).r < 0.35
+
+	var eo: Node2D = wr.entity_overlay
+	eo.chunk_mgr = ns.chunk_mgr
+	var ent_lit: Color = eo._sample_light_at(Vector2(8.0, float((surf_y - 1) * 16)))
+	var ent_lit_ok: bool = ent_lit.r < 0.50 and ent_lit.r >= 0.20
+	wr.free()
+
+	# 3. Buff bar shows icons + tooltips below bars
+	var sm: SettingsManager = SettingsManager.new()
+	var cs: CosmeticStore = CosmeticStore.new()
+	var hud: HudBuilder = HudBuilder.new()
+	root.add_child(hud)
+	hud.setup(sm, cs)
+	lp.bard_buff_timer = 5.0
+	lp.stealth_timer = 3.0
+	hud.update_hud(lp, dl, ns.chunk_mgr, ns.day_night, null, ns.base_mgr, 1, 60)
+	var buff_nodes: Array[Node] = hud.buff_bar_row.get_children()
+	var buff_ok: bool = (
+		buff_nodes.size() == 2
+		and (buff_nodes[0] as Control).tooltip_text.find("Acorde Voltaico") >= 0
+		and (buff_nodes[1] as Control).tooltip_text.find("Furtividade") >= 0
+	)
+	hud.queue_free()
+	ns.stop_session()
+	ns.queue_free()
+
+	_assert(
+		multi_ok and ttl_ok and silent_wall_ok and night_grass_ok and ent_lit_ok and buff_ok,
+		"Persistent multi-block mining, night grass/entity lighting, silent wall hammer msg & HUD buff bar"
+	)
+
+
+func _test_lote03_underground_autotile_wraith_and_hitbox() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+
+	var hitbox_ok: bool = is_equal_approx(PlayerEntity.WIDTH, 18.0) and is_equal_approx(PlayerEntity.HALF_W, 9.0)
+
+	var wr: WorldRenderer = WorldRenderer.new()
+	wr.setup(dl)
+	var autotiles_ok: bool = (
+		wr._autotile_source_by_block_id.size() == 7
+		and wr._autotile_source_by_block_id.has(dl.get_block_id("deepstone"))
+		and wr._autotile_source_by_block_id.has(dl.get_block_id("copper_ore"))
+		and wr._autotile_source_by_block_id.has(dl.get_block_id("iron_ore"))
+		and wr._autotile_source_by_block_id.has(dl.get_block_id("neo_crystal"))
+	)
+	var wr_anims: Dictionary = wr._wraith_meta.get("animations", {})
+	var wraith_ok: bool = (
+		wr._wraith_tex != null and wr._wraith_tex.get_width() == 192 and wr._wraith_tex.get_height() == 48
+		and wr_anims.has("float") and wr_anims.has("drift") and wr_anims.has("attack") and wr_anims.has("hurt")
+	)
+	var trunk_ok: bool = int(wr._tree_trunks_meta.get("trunkWidthPx", 0)) == 10
+	wr.free()
+
+	_assert(
+		hitbox_ok and autotiles_ok and wraith_ok and trunk_ok,
+		"Lote 03: player 18x46 pixel hitbox, underground 4x1 autotiles, cavern wraith anims & trunk fit"
+	)
+
+
+func _test_lote04_and_lote05_icons_walls_buffs_solid_grass() -> void:
+	var dl: DataLoader = DataLoader.new()
+	dl.load_all()
+
+	var wr: WorldRenderer = WorldRenderer.new()
+	wr.setup(dl)
+
+	# Lote 04 #1: 12 dedicated 24x24 resource/drop icons
+	var expected_icons: Array[String] = [
+		"dirt", "stone", "wood_planks", "wood_log", "deepstone",
+		"copper_ore", "iron_ore", "neo_crystal", "copper_bar",
+		"iron_bar", "minor_hp_potion", "energy_elixir"
+	]
+	var icons_ok: bool = true
+	var sm: SettingsManager = SettingsManager.new()
+	var cs: CosmeticStore = CosmeticStore.new()
+	var hud: HudBuilder = HudBuilder.new()
+	root.add_child(hud)
+	hud.setup(sm, cs)
+	for iid in expected_icons:
+		if not wr._item_icons.has(iid):
+			icons_ok = false
+			continue
+		var wt: Texture2D = wr._item_icons[iid] as Texture2D
+		if wt == null or wt.get_width() != 24 or wt.get_height() != 24:
+			icons_ok = false
+		if dl.items_by_id.has(iid):
+			var ht: Texture2D = hud._get_item_icon(iid, dl)
+			if ht == null or ht.get_width() != 24 or ht.get_height() != 24:
+				icons_ok = false
+
+	# Lote 04 #2: dedicated 64x16 dirt_wall / stone_wall variations
+	var dw: Texture2D = wr._wall_atlases.get("dirt_wall", null) as Texture2D
+	var sw: Texture2D = wr._wall_atlases.get("stone_wall", null) as Texture2D
+	var walls_ok: bool = (
+		dw != null and dw.get_width() == 64 and dw.get_height() == 16
+		and sw != null and sw.get_width() == 64 and sw.get_height() == 16
+		and wr._wall_source_by_block_id.size() == 2
+	)
+
+	# Lote 04 #3: dedicated 24x24 buff icons
+	var bb: Texture2D = hud._buff_icons.get("bard", null) as Texture2D
+	var bs: Texture2D = hud._buff_icons.get("stealth", null) as Texture2D
+	var buffs_ok: bool = (
+		bb != null and bb.get_width() == 24 and bb.get_height() == 24
+		and bs != null and bs.get_width() == 24 and bs.get_height() == 24
+	)
+
+	# Lote 05 #1: solid 16x16 grass_variations + procedural grass tufts in wy - 1
+	var gtex: Texture2D = ArtLoader.load_texture("res://assets/tiles/grass_variations.png")
+	var gimg: Image = gtex.get_image() if gtex != null else null
+	var solid_grass_ok: bool = gimg != null and gimg.get_width() == 64 and gimg.get_height() == 16
+	if solid_grass_ok:
+		for x in range(64):
+			if gimg.get_pixel(x, 0).a < 0.99:
+				solid_grass_ok = false
+				break
+	var cm: ChunkManager = ChunkManager.new(2026, dl, true)
+	cm.get_or_create_chunk(Vector2i(0, 0))
+	wr.sync_world(cm, {}, {}, {}, [], [], [], Vector2(64.0, 16.0), Vector2i.ZERO, false)
+	var tufts_ok: bool = (
+		wr._grass_tufts_tex != null and wr._grass_tufts_tex.get_width() == 64 and wr._grass_tufts_tex.get_height() == 8
+		and wr._chunk_prop_cache.has(Vector2i(0, 0))
+		and not (wr._chunk_prop_cache[Vector2i(0, 0)].get("tufts", []) as Array).is_empty()
+	)
+
+	hud.queue_free()
+	wr.free()
+
+	_assert(
+		icons_ok and walls_ok and buffs_ok and solid_grass_ok and tufts_ok,
+		"Lote 04 & 05: 12 24x24 icons, dedicated wall variations, buff icons, solid grass & tufts"
 	)

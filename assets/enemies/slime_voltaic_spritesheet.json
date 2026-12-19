@@ -1,0 +1,63 @@
+{
+  "anchor": {
+    "x": 16,
+    "y": 30
+  },
+  "animations": {
+    "hop": {
+      "frameCount": 1,
+      "frames": [
+        {
+          "frame": 0,
+          "h": 32,
+          "w": 32,
+          "x": 64,
+          "y": 0
+        }
+      ]
+    },
+    "idle": {
+      "frameCount": 1,
+      "frames": [
+        {
+          "frame": 0,
+          "h": 32,
+          "w": 32,
+          "x": 0,
+          "y": 0
+        }
+      ]
+    },
+    "squash": {
+      "frameCount": 1,
+      "frames": [
+        {
+          "frame": 0,
+          "h": 32,
+          "w": 32,
+          "x": 32,
+          "y": 0
+        }
+      ]
+    },
+    "zap": {
+      "frameCount": 1,
+      "frames": [
+        {
+          "frame": 0,
+          "h": 32,
+          "w": 32,
+          "x": 96,
+          "y": 0
+        }
+      ]
+    }
+  },
+  "baseSize": {
+    "h": 32,
+    "w": 32
+  },
+  "enemy": "slime_voltaic",
+  "facing": "right",
+  "scale": 1.0
+}

@@ -3,9 +3,9 @@ extends RefCounted
 
 ## Player runtime state (stats, stamina, energy, i-frames, 36-slot inventory, and network sync).
 
-const WIDTH: float = 22.0
+const WIDTH: float = 18.0
 const HEIGHT: float = 46.0
-const HALF_W: float = 11.0
+const HALF_W: float = 9.0
 const HALF_H: float = 23.0
 const ATTACK_ANIM_DURATION: float = 0.28
 const PARRY_DURATION: float = 0.22
@@ -40,6 +40,8 @@ var dodge_dir: int = 1
 var walk_anim_time: float = 0.0
 var anim_time: float = 0.0
 var attack_anim_timer: float = 0.0
+var use_anim_duration: float = ATTACK_ANIM_DURATION
+var last_used_item_id: String = ""
 var attack_cooldown: float = 0.0
 var parry_window: float = 0.0
 var parry_cooldown: float = 0.0
@@ -65,6 +67,7 @@ var core_points: int = 0
 # Full 36-slot inventory (0..8 hotbar, 9..35 backpack) & equipment (head/body/legs + acc_1..acc_5)
 var inventory: Inventory = Inventory.new()
 var selected_slot: int = 0
+var place_variant: int = 0
 var equipment: Dictionary = {
 	"head": "",
 	"body": "",
@@ -215,12 +218,20 @@ func is_invulnerable() -> bool:
 	return iframe_timer > 0.0 or hurt_timer > 0.0
 
 
-func trigger_attack_anim() -> void:
-	attack_anim_timer = ATTACK_ANIM_DURATION
+func trigger_attack_anim(duration: float = ATTACK_ANIM_DURATION, item_id: String = "") -> void:
+	use_anim_duration = maxf(0.10, duration)
+	attack_anim_timer = use_anim_duration
+	if not item_id.is_empty():
+		last_used_item_id = item_id
 
 
 func get_selected_slot() -> Dictionary:
 	return inventory.get_slot(selected_slot)
+
+
+func cycle_place_variant() -> int:
+	place_variant = (place_variant + 1) % 4
+	return place_variant
 
 
 func get_selected_item_id() -> String:
@@ -313,6 +324,8 @@ func to_net_dict() -> Dictionary:
 		"dodge": dodge_timer,
 		"dodge_dir": dodge_dir,
 		"atk": attack_anim_timer,
+		"atk_dur": use_anim_duration,
+		"use_item": last_used_item_id,
 		"parry": parry_window,
 		"hurt": hurt_timer,
 		"bard": bard_buff_timer,
@@ -332,6 +345,8 @@ func apply_net_dict(d: Dictionary) -> void:
 	dodge_timer = float(d.get("dodge", 0.0))
 	dodge_dir = int(d.get("dodge_dir", facing))
 	attack_anim_timer = float(d.get("atk", 0.0))
+	use_anim_duration = maxf(0.10, float(d.get("atk_dur", ATTACK_ANIM_DURATION)))
+	last_used_item_id = str(d.get("use_item", ""))
 	parry_window = float(d.get("parry", 0.0))
 	hurt_timer = float(d.get("hurt", 0.0))
 	bard_buff_timer = float(d.get("bard", 0.0))

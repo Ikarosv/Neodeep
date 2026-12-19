@@ -1,0 +1,39 @@
+{
+  "id": "stone_variations",
+  "solid": true,
+  "tileSize": {
+    "h": 16,
+    "w": 16
+  },
+  "variationCount": 4,
+  "variations": [
+    {
+      "h": 16,
+      "index": 0,
+      "w": 16,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "h": 16,
+      "index": 1,
+      "w": 16,
+      "x": 16,
+      "y": 0
+    },
+    {
+      "h": 16,
+      "index": 2,
+      "w": 16,
+      "x": 32,
+      "y": 0
+    },
+    {
+      "h": 16,
+      "index": 3,
+      "w": 16,
+      "x": 48,
+      "y": 0
+    }
+  ]
+}

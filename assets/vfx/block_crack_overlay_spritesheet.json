@@ -1,0 +1,42 @@
+{
+  "frameCount": 4,
+  "frameSize": {
+    "h": 16,
+    "w": 16
+  },
+  "frames": [
+    {
+      "frame": 0,
+      "h": 16,
+      "stage": "iniciando",
+      "w": 16,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "frame": 1,
+      "h": 16,
+      "stage": "iniciando_medio",
+      "w": 16,
+      "x": 16,
+      "y": 0
+    },
+    {
+      "frame": 2,
+      "h": 16,
+      "stage": "meio",
+      "w": 16,
+      "x": 32,
+      "y": 0
+    },
+    {
+      "frame": 3,
+      "h": 16,
+      "stage": "quase_quebrando",
+      "w": 16,
+      "x": 48,
+      "y": 0
+    }
+  ],
+  "id": "block_crack_overlay"
+}

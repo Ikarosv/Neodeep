@@ -16,6 +16,7 @@ const MAX_REACH_TILES: float = 9.0
 var is_active: bool = false
 var is_host: bool = true
 var world_seed: int = 2026
+var world_type: String = "standard"
 
 var chunk_mgr: ChunkManager
 var drop_mgr: DropManager
@@ -23,17 +24,22 @@ var day_night: DayNightCycle
 var enemy_mgr: EnemyManager
 var base_mgr: BaseManager
 var data_loader: DataLoader
+const BLOCK_DAMAGE_TTL: float = 6.0
+const BLOCK_DAMAGE_CULL_DIST: float = 900.0
+
 var players: Dictionary = {} # peer_id -> PlayerEntity
 var mining_state: Dictionary = {} # peer_id -> {"tile": Vector2i, "dmg": float, "max_dmg": float}
+var block_damage: Dictionary = {} # Vector2i -> {"dmg": float, "max_dmg": float, "age": float}
 
 
 func setup(p_data: DataLoader) -> void:
 	data_loader = p_data
 
 
-func start_solo(p_seed: int, p_flat: bool = false) -> void:
+func start_solo(p_seed: int, p_flat: bool = false, p_world_type: String = "standard") -> void:
 	stop_session()
 	world_seed = p_seed
+	world_type = p_world_type if EnemyManager.WORLD_TYPE_DAMAGE_MULT.has(p_world_type) else "standard"
 	is_host = true
 	is_active = true
 	if is_inside_tree():
@@ -43,12 +49,13 @@ func start_solo(p_seed: int, p_flat: bool = false) -> void:
 	chunk_mgr.update_ambient_sky(day_night.get_ambient_sky_light())
 	drop_mgr = DropManager.new()
 	enemy_mgr = EnemyManager.new()
+	enemy_mgr.set_world_type(world_type)
 	base_mgr = BaseManager.new()
 	_spawn_player_record(1, "Viajante")
 	session_started.emit(true, world_seed)
 
 
-func host_coop(p_seed: int, port: int = DEFAULT_PORT, p_flat: bool = false) -> bool:
+func host_coop(p_seed: int, port: int = DEFAULT_PORT, p_flat: bool = false, p_world_type: String = "standard") -> bool:
 	stop_session()
 	var peer: ENetMultiplayerPeer = ENetMultiplayerPeer.new()
 	var err: Error = peer.create_server(port, 8)
@@ -57,6 +64,7 @@ func host_coop(p_seed: int, port: int = DEFAULT_PORT, p_flat: bool = false) -> b
 		return false
 
 	world_seed = p_seed
+	world_type = p_world_type if EnemyManager.WORLD_TYPE_DAMAGE_MULT.has(p_world_type) else "standard"
 	is_host = true
 	is_active = true
 	multiplayer.multiplayer_peer = peer
@@ -67,6 +75,7 @@ func host_coop(p_seed: int, port: int = DEFAULT_PORT, p_flat: bool = false) -> b
 	chunk_mgr.update_ambient_sky(day_night.get_ambient_sky_light())
 	drop_mgr = DropManager.new()
 	enemy_mgr = EnemyManager.new()
+	enemy_mgr.set_world_type(world_type)
 	base_mgr = BaseManager.new()
 	_spawn_player_record(1, "Host")
 	session_started.emit(true, world_seed)
@@ -96,6 +105,7 @@ func stop_session() -> void:
 			multiplayer.multiplayer_peer = null
 	players.clear()
 	mining_state.clear()
+	block_damage.clear()
 	chunk_mgr = null
 	drop_mgr = null
 	day_night = null
@@ -130,15 +140,30 @@ func get_local_player() -> PlayerEntity:
 	return players.get(get_local_peer_id(), null) as PlayerEntity
 
 
+func get_damaged_blocks() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for wt_val in block_damage.keys():
+		var wt: Vector2i = wt_val
+		var st: Dictionary = block_damage[wt]
+		var md: float = maxf(1.0, float(st.get("max_dmg", 50.0)))
+		out.append({
+			"tile": wt,
+			"ratio": clampf(float(st.get("dmg", 0.0)) / md, 0.0, 1.0)
+		})
+	return out
+
+
 func get_local_mining_info() -> Dictionary:
+	var blocks: Array[Dictionary] = get_damaged_blocks()
 	var st: Dictionary = mining_state.get(get_local_peer_id(), {})
 	if st.is_empty():
-		return {"valid": false, "tile": Vector2i.ZERO, "ratio": 0.0}
+		return {"valid": false, "tile": Vector2i.ZERO, "ratio": 0.0, "blocks": blocks}
 	var md: float = maxf(1.0, float(st.get("max_dmg", 50.0)))
 	return {
 		"valid": true,
 		"tile": st.get("tile", Vector2i.ZERO),
-		"ratio": clampf(float(st.get("dmg", 0.0)) / md, 0.0, 1.0)
+		"ratio": clampf(float(st.get("dmg", 0.0)) / md, 0.0, 1.0),
+		"blocks": blocks
 	}
 
 
@@ -151,13 +176,13 @@ func request_mine_tile(wx: int, wy: int) -> void:
 		rpc_id(1, "_rpc_req_mine", wx, wy)
 
 
-func request_place_tile(wx: int, wy: int, slot_idx: int) -> void:
+func request_place_tile(wx: int, wy: int, slot_idx: int, variant: int = -1) -> void:
 	if not is_active or chunk_mgr == null:
 		return
 	if is_host:
-		_server_apply_place(get_local_peer_id(), wx, wy, slot_idx)
+		_server_apply_place(get_local_peer_id(), wx, wy, slot_idx, variant)
 	else:
-		rpc_id(1, "_rpc_req_place", wx, wy, slot_idx)
+		rpc_id(1, "_rpc_req_place", wx, wy, slot_idx, variant)
 
 
 func request_craft(recipe_id: String) -> void:
@@ -185,6 +210,60 @@ func request_drop_slot(slot_idx: int, drop_all: bool = false) -> void:
 		_server_apply_drop(get_local_peer_id(), slot_idx, drop_all)
 	else:
 		rpc_id(1, "_rpc_req_drop", slot_idx, drop_all)
+
+
+func request_inv_left_click(slot_idx: int) -> void:
+	if not is_active:
+		return
+	if is_host:
+		_server_apply_inv_left_click(get_local_peer_id(), slot_idx)
+	else:
+		rpc_id(1, "_rpc_req_inv_left_click", slot_idx)
+
+
+func request_inv_take_one(slot_idx: int) -> void:
+	if not is_active:
+		return
+	if is_host:
+		_server_apply_inv_take_one(get_local_peer_id(), slot_idx)
+	else:
+		rpc_id(1, "_rpc_req_inv_take_one", slot_idx)
+
+
+func request_inv_trash_click() -> void:
+	if not is_active:
+		return
+	if is_host:
+		_server_apply_inv_trash_click(get_local_peer_id())
+	else:
+		rpc_id(1, "_rpc_req_inv_trash_click")
+
+
+func request_inv_trash_slot(slot_idx: int) -> void:
+	if not is_active:
+		return
+	if is_host:
+		_server_apply_inv_trash_slot(get_local_peer_id(), slot_idx)
+	else:
+		rpc_id(1, "_rpc_req_inv_trash_slot", slot_idx)
+
+
+func request_drop_cursor() -> void:
+	if not is_active or drop_mgr == null:
+		return
+	if is_host:
+		_server_apply_drop_cursor(get_local_peer_id())
+	else:
+		rpc_id(1, "_rpc_req_drop_cursor")
+
+
+func request_return_cursor() -> void:
+	if not is_active:
+		return
+	if is_host:
+		_server_apply_return_cursor(get_local_peer_id())
+	else:
+		rpc_id(1, "_rpc_req_return_cursor")
 
 
 func request_attack(aim_world: Vector2) -> void:
@@ -288,6 +367,7 @@ func step_simulation(dt: float) -> void:
 		chunk_mgr.update_ambient_sky(day_night.get_ambient_sky_light())
 
 	step_drops(dt)
+	_step_block_damage(dt)
 
 	if enemy_mgr != null:
 		var evs: Array[String] = enemy_mgr.step(dt, chunk_mgr, players, drop_mgr, day_night, data_loader, is_host)
@@ -361,7 +441,7 @@ func _disconnect_signals() -> void:
 func _on_peer_connected(pid: int) -> void:
 	if is_host:
 		var pl: PlayerEntity = _spawn_player_record(pid, "Aliado %d" % pid)
-		rpc_id(pid, "_rpc_initial_world", world_seed, chunk_mgr.serialize_deltas(), chunk_mgr.flat_world)
+		rpc_id(pid, "_rpc_initial_world", world_seed, chunk_mgr.serialize_deltas(), chunk_mgr.flat_world, world_type)
 		rpc_id(pid, "_rpc_sync_inventory", pl.inventory.to_array())
 		if drop_mgr != null:
 			rpc_id(pid, "_rpc_sync_drops", drop_mgr.to_net_array())
@@ -409,7 +489,40 @@ func _broadcast_feedback(msg: String) -> void:
 
 func _sync_peer_inventory(pid: int) -> void:
 	if pid != get_local_peer_id() and is_host and _has_active_peer() and players.has(pid):
-		rpc_id(pid, "_rpc_sync_inventory", (players[pid] as PlayerEntity).inventory.to_array())
+		var inv: Inventory = (players[pid] as PlayerEntity).inventory
+		rpc_id(pid, "_rpc_sync_inventory", inv.to_array(), inv.cursor_item.duplicate(), inv.trash_slot.duplicate())
+
+
+func _step_block_damage(dt: float) -> void:
+	if block_damage.is_empty():
+		return
+	var to_remove: Array[Vector2i] = []
+	for wt_val in block_damage.keys():
+		var wt: Vector2i = wt_val
+		var st: Dictionary = block_damage[wt]
+		var next_age: float = float(st.get("age", 0.0)) + dt
+		st["age"] = next_age
+		if next_age >= BLOCK_DAMAGE_TTL:
+			to_remove.append(wt)
+			continue
+		if chunk_mgr != null and chunk_mgr.get_block_at(wt.x, wt.y) == 0:
+			to_remove.append(wt)
+			continue
+		if not players.is_empty():
+			var tile_center: Vector2 = Vector2((float(wt.x) + 0.5) * 16.0, (float(wt.y) + 0.5) * 16.0)
+			var any_near: bool = false
+			for p_val in players.values():
+				var pl: PlayerEntity = p_val as PlayerEntity
+				if pl.pos.distance_to(tile_center) <= BLOCK_DAMAGE_CULL_DIST:
+					any_near = true
+					break
+			if not any_near:
+				to_remove.append(wt)
+	for wt in to_remove:
+		block_damage.erase(wt)
+		for pid_val in mining_state.keys():
+			if (mining_state[pid_val] as Dictionary).get("tile", Vector2i(-999999, -999999)) == wt:
+				mining_state.erase(pid_val)
 
 
 func _server_apply_mine(pid: int, wx: int, wy: int) -> void:
@@ -435,13 +548,15 @@ func _server_apply_mine(pid: int, wx: int, wy: int) -> void:
 			return
 
 		var target_tile: Vector2i = Vector2i(wx, wy)
-		var prev_st: Dictionary = mining_state.get(pid, {})
-		var cur_dmg: float = float(prev_st.get("dmg", 0.0)) if prev_st.get("tile", Vector2i(-999999, -999999)) == target_tile else 0.0
+		var prev_st: Dictionary = block_damage.get(target_tile, {})
+		var cur_dmg: float = float(prev_st.get("dmg", 0.0))
 		var max_dmg: float = float(hardness) * 100.0
 		cur_dmg += float(maxi(1, eff_power)) * 20.0
 		if cur_dmg < max_dmg:
+			block_damage[target_tile] = {"dmg": cur_dmg, "max_dmg": max_dmg, "age": 0.0}
 			mining_state[pid] = {"tile": target_tile, "dmg": cur_dmg, "max_dmg": max_dmg}
 			return
+		block_damage.erase(target_tile)
 		mining_state.erase(pid)
 
 		var drop_code: Variant = bdef.get("drop_item", null)
@@ -461,7 +576,6 @@ func _server_apply_mine(pid: int, wx: int, wy: int) -> void:
 	var cur_wall: int = chunk_mgr.get_wall_at(wx, wy)
 	if cur_wall != 0:
 		if pl.get_selected_wall_power(data_loader) <= 0:
-			_emit_feedback_to(pid, "Use o Martelo de Paredes para remover fundos")
 			return
 		var wdef: Dictionary = data_loader.get_block(cur_wall)
 		var drop_wall: Variant = wdef.get("drop_item", null)
@@ -514,7 +628,7 @@ func _has_place_support(wx: int, wy: int, is_wall: bool) -> bool:
 	return false
 
 
-func _server_apply_place(pid: int, wx: int, wy: int, slot_idx: int) -> void:
+func _server_apply_place(pid: int, wx: int, wy: int, slot_idx: int, variant: int = -1) -> void:
 	if not _can_reach(pid, wx, wy):
 		return
 	var pl: PlayerEntity = players.get(pid, null) as PlayerEntity
@@ -559,13 +673,14 @@ func _server_apply_place(pid: int, wx: int, wy: int, slot_idx: int) -> void:
 					return
 		if not pl.inventory.consume_from_slot(slot_idx, 1):
 			return
-		chunk_mgr.set_block_at(wx, wy, bid, true)
+		var eff_var: int = (variant & 3) if variant >= 0 else pl.place_variant
+		chunk_mgr.set_block_at(wx, wy, bid, true, eff_var)
 		if base_mgr != null:
 			base_mgr.on_block_placed(wx, wy, str(block_code))
 		block_changed.emit(wx, wy, bid, false)
 		_sync_peer_inventory(pid)
 		if _has_active_peer():
-			rpc("_rpc_apply_tile_change", wx, wy, bid, false)
+			rpc("_rpc_apply_tile_change", wx, wy, bid, false, eff_var)
 
 
 func _server_apply_craft(pid: int, recipe_id: String) -> void:
@@ -609,6 +724,72 @@ func _server_apply_drop(pid: int, slot_idx: int, drop_all: bool) -> void:
 	_sync_peer_inventory(pid)
 
 
+func _server_apply_inv_left_click(pid: int, slot_idx: int) -> void:
+	var pl: PlayerEntity = players.get(pid, null) as PlayerEntity
+	if pl == null:
+		return
+	pl.inventory.cursor_left_click_slot(slot_idx, data_loader)
+	_sync_peer_inventory(pid)
+
+
+func _server_apply_inv_take_one(pid: int, slot_idx: int) -> void:
+	var pl: PlayerEntity = players.get(pid, null) as PlayerEntity
+	if pl == null:
+		return
+	if pl.inventory.take_one_to_cursor(slot_idx, data_loader):
+		_sync_peer_inventory(pid)
+
+
+func _server_apply_inv_trash_click(pid: int) -> void:
+	var pl: PlayerEntity = players.get(pid, null) as PlayerEntity
+	if pl == null:
+		return
+	pl.inventory.click_trash_slot()
+	_sync_peer_inventory(pid)
+
+
+func _server_apply_inv_trash_slot(pid: int, slot_idx: int) -> void:
+	var pl: PlayerEntity = players.get(pid, null) as PlayerEntity
+	if pl == null:
+		return
+	if pl.inventory.has_cursor_item():
+		pl.inventory.move_to_trash_from_cursor()
+	else:
+		pl.inventory.trash_slot_item(slot_idx)
+	_sync_peer_inventory(pid)
+
+
+func _server_apply_drop_cursor(pid: int) -> void:
+	var pl: PlayerEntity = players.get(pid, null) as PlayerEntity
+	if pl == null or drop_mgr == null:
+		return
+	var popped: Dictionary = pl.inventory.pop_cursor_item()
+	var item_id: String = str(popped.get("id", ""))
+	var cnt: int = int(popped.get("count", 0))
+	if item_id.is_empty() or cnt <= 0:
+		return
+	var spawn_pos: Vector2 = pl.pos + Vector2(float(pl.facing) * 18.0, -4.0)
+	var throw_vel: Vector2 = Vector2(float(pl.facing) * 85.0, -70.0)
+	drop_mgr.spawn_drop(item_id, cnt, spawn_pos, throw_vel, 0.75)
+	_sync_peer_inventory(pid)
+
+
+func _server_apply_return_cursor(pid: int) -> void:
+	var pl: PlayerEntity = players.get(pid, null) as PlayerEntity
+	if pl == null:
+		return
+	if not pl.inventory.has_cursor_item():
+		return
+	var rem: Dictionary = pl.inventory.return_cursor_to_inventory(data_loader)
+	var rid: String = str(rem.get("id", ""))
+	var rcnt: int = int(rem.get("count", 0))
+	if not rid.is_empty() and rcnt > 0 and drop_mgr != null:
+		var spawn_pos: Vector2 = pl.pos + Vector2(float(pl.facing) * 18.0, -4.0)
+		var throw_vel: Vector2 = Vector2(float(pl.facing) * 85.0, -70.0)
+		drop_mgr.spawn_drop(rid, rcnt, spawn_pos, throw_vel, 0.75)
+	_sync_peer_inventory(pid)
+
+
 func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 	var pl: PlayerEntity = players.get(pid, null) as PlayerEntity
 	if pl == null or enemy_mgr == null:
@@ -621,6 +802,7 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 		return
 	var kind: String = str(item_def.get("kind", ""))
 
+	var use_dur: float = float(item_def.get("use_duration", 0.36))
 	if kind == "consumable":
 		if pl.potion_cooldown > 0.0:
 			_emit_feedback_to(pid, "Poção em recarga (%.1fs)" % pl.potion_cooldown)
@@ -631,6 +813,7 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 			pl.inventory.consume_from_slot(pl.selected_slot, 1)
 			pl.hp = minf(pl.max_hp, pl.hp + float(item_def["heal"]))
 			pl.potion_cooldown = PlayerEntity.POTION_COOLDOWN
+			pl.trigger_attack_anim(use_dur, sid)
 			_emit_feedback_to(pid, "+%d HP" % int(item_def["heal"]))
 			_sync_peer_inventory(pid)
 		elif item_def.has("restore_energy"):
@@ -639,6 +822,7 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 			pl.inventory.consume_from_slot(pl.selected_slot, 1)
 			pl.energy = minf(pl.max_energy, pl.energy + float(item_def["restore_energy"]))
 			pl.potion_cooldown = 1.2
+			pl.trigger_attack_anim(use_dur, sid)
 			_emit_feedback_to(pid, "+%d Energia" % int(item_def["restore_energy"]))
 			_sync_peer_inventory(pid)
 		return
@@ -649,6 +833,7 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 			var b: EnemyEntity = enemy_mgr.spawn_boss(summon_id, pl.pos, players.size(), data_loader)
 			if b != null:
 				pl.inventory.consume_from_slot(pl.selected_slot, 1)
+				pl.trigger_attack_anim(use_dur, sid)
 				_sync_peer_inventory(pid)
 				_broadcast_feedback("%s despertou!" % b.name)
 			else:
@@ -659,6 +844,7 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 		var pts: int = int(item_def.get("core_points", 1))
 		if pl.inventory.consume_from_slot(pl.selected_slot, 1):
 			pl.core_points += pts
+			pl.trigger_attack_anim(use_dur, sid)
 			_sync_peer_inventory(pid)
 			_emit_feedback_to(pid, "+%d Pontos de Núcleo (abra Tab)" % pts)
 		return
@@ -666,6 +852,7 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 	if kind == "respec":
 		if pl.inventory.consume_from_slot(pl.selected_slot, 1):
 			var pts_back: int = pl.respec_attributes(data_loader)
+			pl.trigger_attack_anim(use_dur, sid)
 			_sync_peer_inventory(pid)
 			_emit_feedback_to(pid, "Lágrima do Núcleo: atributos resetados (+%d Pontos de Núcleo)" % pts_back)
 		return
@@ -689,7 +876,7 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 		pl.energy -= e_cost
 
 	pl.attack_cooldown = float(item_def.get("attack_cooldown", 0.35))
-	pl.trigger_attack_anim()
+	pl.trigger_attack_anim(float(item_def.get("use_duration", PlayerEntity.ATTACK_ANIM_DURATION)), sid)
 
 	if item_def.has("heal"):
 		var hres: Dictionary = CombatSystem.calc_weapon_hit(item_def, pl, false, false)
@@ -724,7 +911,6 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 			if en.hp > 0.0 and en.pos.distance_to(pl.pos) <= 150.0:
 				var kb_b: Vector2 = (en.pos - pl.pos).normalized() * 110.0
 				en.apply_hit(float(res_b["damage"]), float(res_b["stagger"]), kb_b)
-		_broadcast_feedback("Acorde Voltaico! (+25% Dano e +Energia)")
 		return
 
 	if arch == "engenheiro":
@@ -734,23 +920,18 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 		_emit_feedback_to(pid, "Torre de Arco implantada!")
 		return
 
-	if arch == "alquimista":
-		var res_a: Dictionary = CombatSystem.calc_weapon_hit(item_def, pl, false)
-		if bool(res_a.get("stealth_strike", false)):
-			pl.stealth_timer = 0.0
-		var dir_a: Vector2 = (aim_world - pl.pos).normalized()
-		pl.facing = 1 if dir_a.x >= 0.0 else -1
-		enemy_mgr.spawn_player_projectile(pid, "acid_flask", pl.pos + dir_a * 14.0, dir_a, float(res_a["damage"]), float(res_a["stagger"]))
-		return
-
-	if arch == "atirador" or arch == "mago":
+	var pkind_cfg: String = str(item_def.get("projectile_kind", ""))
+	if not pkind_cfg.is_empty() or arch == "alquimista" or arch == "atirador" or arch == "mago":
 		var res: Dictionary = CombatSystem.calc_weapon_hit(item_def, pl, false)
 		if bool(res.get("stealth_strike", false)):
 			pl.stealth_timer = 0.0
-		var pkind: String = "arrow" if arch == "atirador" else "spark_bolt"
+		var pkind: String = pkind_cfg
+		if pkind.is_empty():
+			pkind = "acid_flask" if arch == "alquimista" else ("arrow" if arch == "atirador" else "spark_bolt")
 		var dir: Vector2 = (aim_world - pl.pos).normalized()
 		pl.facing = 1 if dir.x >= 0.0 else -1
-		enemy_mgr.spawn_player_projectile(pid, pkind, pl.pos + dir * 16.0, dir, float(res["damage"]), float(res["stagger"]))
+		var spawn_off: float = 14.0 if pkind == "acid_flask" else 16.0
+		enemy_mgr.spawn_player_projectile(pid, pkind, pl.pos + dir * spawn_off, dir, float(res["damage"]), float(res["stagger"]))
 		return
 
 	var hits: Array[Dictionary] = enemy_mgr.player_melee_attack(pl, item_def, aim_world)
@@ -837,10 +1018,10 @@ func _server_apply_debug(pid: int, action: String, arg: String) -> void:
 		_sync_peer_inventory(pid)
 		_emit_feedback_to(pid, "Debug: Kit Base Viva + Armaduras adicionado")
 	elif action == "give_classes_kit":
-		for cid in ["healing_chime", "wisp_tome", "voltaic_guitar", "arc_turret_kit", "acid_flask", "shadow_dagger", "voltaic_seal", "abyssal_seal"]:
+		for cid in ["wood_sword", "hunter_bow", "wood_staff", "flint_dagger", "wood_chime", "stone_tablet", "wood_lyre", "wood_turret_kit", "clay_flask", "voltaic_seal", "abyssal_seal"]:
 			pl.inventory.add_item(cid, 1, data_loader)
 		_sync_peer_inventory(pid)
-		_emit_feedback_to(pid, "Debug: Kit 6 Classes + Selos adicionado")
+		_emit_feedback_to(pid, "Debug: Kit 9 Classes (Armas Iniciais) + Selos adicionado")
 	elif action == "give_endgame_kit":
 		pl.inventory.add_item("wood_platform", 20, data_loader)
 		pl.inventory.add_item("wood_ladder", 12, data_loader)
@@ -955,9 +1136,9 @@ func _rpc_req_mine(wx: int, wy: int) -> void:
 
 
 @rpc("any_peer", "reliable")
-func _rpc_req_place(wx: int, wy: int, slot_idx: int) -> void:
+func _rpc_req_place(wx: int, wy: int, slot_idx: int, variant: int = -1) -> void:
 	if is_host:
-		_server_apply_place(multiplayer.get_remote_sender_id(), wx, wy, slot_idx)
+		_server_apply_place(multiplayer.get_remote_sender_id(), wx, wy, slot_idx, variant)
 
 
 @rpc("any_peer", "reliable")
@@ -979,6 +1160,42 @@ func _rpc_req_drop(slot_idx: int, drop_all: bool) -> void:
 
 
 @rpc("any_peer", "reliable")
+func _rpc_req_inv_left_click(slot_idx: int) -> void:
+	if is_host:
+		_server_apply_inv_left_click(multiplayer.get_remote_sender_id(), slot_idx)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_req_inv_take_one(slot_idx: int) -> void:
+	if is_host:
+		_server_apply_inv_take_one(multiplayer.get_remote_sender_id(), slot_idx)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_req_inv_trash_click() -> void:
+	if is_host:
+		_server_apply_inv_trash_click(multiplayer.get_remote_sender_id())
+
+
+@rpc("any_peer", "reliable")
+func _rpc_req_inv_trash_slot(slot_idx: int) -> void:
+	if is_host:
+		_server_apply_inv_trash_slot(multiplayer.get_remote_sender_id(), slot_idx)
+
+
+@rpc("any_peer", "reliable")
+func _rpc_req_drop_cursor() -> void:
+	if is_host:
+		_server_apply_drop_cursor(multiplayer.get_remote_sender_id())
+
+
+@rpc("any_peer", "reliable")
+func _rpc_req_return_cursor() -> void:
+	if is_host:
+		_server_apply_return_cursor(multiplayer.get_remote_sender_id())
+
+
+@rpc("any_peer", "reliable")
 func _rpc_req_attack(aim_world: Vector2) -> void:
 	if is_host:
 		_server_apply_attack(multiplayer.get_remote_sender_id(), aim_world)
@@ -997,36 +1214,40 @@ func _rpc_req_spend_attr(attr_key: String) -> void:
 
 
 @rpc("authority", "reliable")
-func _rpc_initial_world(p_seed: int, deltas: Dictionary, p_flat: bool = false) -> void:
+func _rpc_initial_world(p_seed: int, deltas: Dictionary, p_flat: bool = false, p_world_type: String = "standard") -> void:
 	world_seed = p_seed
+	world_type = p_world_type if EnemyManager.WORLD_TYPE_DAMAGE_MULT.has(p_world_type) else "standard"
 	day_night = DayNightCycle.new()
 	chunk_mgr = ChunkManager.new(world_seed, data_loader, p_flat)
 	chunk_mgr.apply_deltas(deltas)
 	drop_mgr = DropManager.new()
 	enemy_mgr = EnemyManager.new()
+	enemy_mgr.set_world_type(world_type)
 	base_mgr = BaseManager.new()
 	_spawn_player_record(get_local_peer_id(), "Aliado")
 	session_started.emit(false, world_seed)
 
 
 @rpc("authority", "reliable")
-func _rpc_apply_tile_change(wx: int, wy: int, block_id: int, is_wall: bool) -> void:
+func _rpc_apply_tile_change(wx: int, wy: int, block_id: int, is_wall: bool, variant: int = -1) -> void:
 	if is_host or chunk_mgr == null:
 		return
 	if is_wall:
 		chunk_mgr.set_wall_at(wx, wy, block_id, true)
 	else:
-		chunk_mgr.set_block_at(wx, wy, block_id, true)
+		chunk_mgr.set_block_at(wx, wy, block_id, true, variant)
 	block_changed.emit(wx, wy, block_id, is_wall)
 
 
 @rpc("authority", "reliable")
-func _rpc_sync_inventory(inv_array: Array) -> void:
+func _rpc_sync_inventory(inv_array: Array, p_cursor: Dictionary = {}, p_trash: Dictionary = {}) -> void:
 	if is_host:
 		return
 	var lp: PlayerEntity = get_local_player()
 	if lp != null:
 		lp.inventory.from_array(inv_array)
+		lp.inventory.cursor_item = {"id": str(p_cursor.get("id", "")), "count": int(p_cursor.get("count", 0))}
+		lp.inventory.trash_slot = {"id": str(p_trash.get("id", "")), "count": int(p_trash.get("count", 0))}
 
 
 @rpc("authority", "reliable")

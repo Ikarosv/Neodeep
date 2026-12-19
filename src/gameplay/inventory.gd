@@ -7,6 +7,8 @@ const HOTBAR_SIZE: int = 9
 const TOTAL_SLOTS: int = 36
 
 var slots: Array[Dictionary] = []
+var cursor_item: Dictionary = {"id": "", "count": 0}
+var trash_slot: Dictionary = {"id": "", "count": 0}
 var revision: int = 0
 
 
@@ -174,6 +176,132 @@ func swap_slots(idx_a: int, idx_b: int, data_loader: DataLoader) -> void:
 		slots[idx_a] = {"id": id_b, "count": cnt_b}
 		slots[idx_b] = {"id": id_a, "count": cnt_a}
 	revision += 1
+
+
+func has_cursor_item() -> bool:
+	return not str(cursor_item.get("id", "")).is_empty() and int(cursor_item.get("count", 0)) > 0
+
+
+func has_trash_item() -> bool:
+	return not str(trash_slot.get("id", "")).is_empty() and int(trash_slot.get("count", 0)) > 0
+
+
+func cursor_left_click_slot(idx: int, data_loader: DataLoader) -> void:
+	if idx < 0 or idx >= TOTAL_SLOTS:
+		return
+	var s: Dictionary = slots[idx]
+	var sid: String = str(s.get("id", ""))
+	var scnt: int = int(s.get("count", 0))
+	var cid: String = str(cursor_item.get("id", ""))
+	var ccnt: int = int(cursor_item.get("count", 0))
+
+	if cid.is_empty() or ccnt <= 0:
+		if sid.is_empty() or scnt <= 0:
+			return
+		cursor_item = {"id": sid, "count": scnt}
+		slots[idx] = {"id": "", "count": 0}
+		revision += 1
+		return
+
+	if sid.is_empty() or scnt <= 0:
+		slots[idx] = {"id": cid, "count": ccnt}
+		cursor_item = {"id": "", "count": 0}
+		revision += 1
+		return
+
+	var max_stack: int = data_loader.get_item_max_stack(cid) if data_loader != null else 99
+	if cid == sid and scnt < max_stack:
+		var move: int = mini(ccnt, max_stack - scnt)
+		slots[idx] = {"id": sid, "count": scnt + move}
+		var rem: int = ccnt - move
+		cursor_item = {"id": "", "count": 0} if rem <= 0 else {"id": cid, "count": rem}
+		revision += 1
+		return
+
+	# Different item or full stack: swap/replace
+	slots[idx] = {"id": cid, "count": ccnt}
+	cursor_item = {"id": sid, "count": scnt}
+	revision += 1
+
+
+func take_one_to_cursor(idx: int, data_loader: DataLoader) -> bool:
+	if idx < 0 or idx >= TOTAL_SLOTS:
+		return false
+	var s: Dictionary = slots[idx]
+	var sid: String = str(s.get("id", ""))
+	var scnt: int = int(s.get("count", 0))
+	if sid.is_empty() or scnt <= 0:
+		return false
+
+	var cid: String = str(cursor_item.get("id", ""))
+	var ccnt: int = int(cursor_item.get("count", 0))
+	var max_stack: int = data_loader.get_item_max_stack(sid) if data_loader != null else 99
+
+	if not cid.is_empty() and ccnt > 0:
+		if cid != sid or ccnt >= max_stack:
+			return false
+		cursor_item = {"id": cid, "count": ccnt + 1}
+	else:
+		cursor_item = {"id": sid, "count": 1}
+
+	var left: int = scnt - 1
+	slots[idx] = {"id": "", "count": 0} if left <= 0 else {"id": sid, "count": left}
+	revision += 1
+	return true
+
+
+func move_to_trash_from_cursor() -> bool:
+	if not has_cursor_item():
+		return false
+	trash_slot = {"id": str(cursor_item.get("id", "")), "count": int(cursor_item.get("count", 0))}
+	cursor_item = {"id": "", "count": 0}
+	revision += 1
+	return true
+
+
+func trash_slot_item(idx: int) -> bool:
+	if idx < 0 or idx >= TOTAL_SLOTS:
+		return false
+	var s: Dictionary = slots[idx]
+	var sid: String = str(s.get("id", ""))
+	var scnt: int = int(s.get("count", 0))
+	if sid.is_empty() or scnt <= 0:
+		return false
+	trash_slot = {"id": sid, "count": scnt}
+	slots[idx] = {"id": "", "count": 0}
+	revision += 1
+	return true
+
+
+func click_trash_slot() -> void:
+	if has_cursor_item():
+		move_to_trash_from_cursor()
+	elif has_trash_item():
+		cursor_item = {"id": str(trash_slot.get("id", "")), "count": int(trash_slot.get("count", 0))}
+		trash_slot = {"id": "", "count": 0}
+		revision += 1
+
+
+func pop_cursor_item() -> Dictionary:
+	if not has_cursor_item():
+		return {"id": "", "count": 0}
+	var popped: Dictionary = {"id": str(cursor_item.get("id", "")), "count": int(cursor_item.get("count", 0))}
+	cursor_item = {"id": "", "count": 0}
+	revision += 1
+	return popped
+
+
+func return_cursor_to_inventory(data_loader: DataLoader) -> Dictionary:
+	if not has_cursor_item():
+		return {"id": "", "count": 0}
+	var cid: String = str(cursor_item.get("id", ""))
+	var ccnt: int = int(cursor_item.get("count", 0))
+	cursor_item = {"id": "", "count": 0}
+	var rem: int = add_item(cid, ccnt, data_loader)
+	revision += 1
+	if rem > 0:
+		return {"id": cid, "count": rem}
+	return {"id": "", "count": 0}
 
 
 func to_array() -> Array:

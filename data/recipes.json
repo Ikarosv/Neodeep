@@ -28,6 +28,76 @@
       ]
     },
     {
+      "id": "craft_wood_staff",
+      "output": "wood_staff",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 5 },
+        { "item": "stone", "amount": 3 }
+      ]
+    },
+    {
+      "id": "craft_flint_dagger",
+      "output": "flint_dagger",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 3 },
+        { "item": "stone", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_wood_chime",
+      "output": "wood_chime",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 5 },
+        { "item": "dirt", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_stone_tablet",
+      "output": "stone_tablet",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "stone", "amount": 6 },
+        { "item": "wood_planks", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_wood_lyre",
+      "output": "wood_lyre",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 6 },
+        { "item": "stone", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_wood_turret_kit",
+      "output": "wood_turret_kit",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "wood_planks", "amount": 6 },
+        { "item": "stone", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_clay_flask",
+      "output": "clay_flask",
+      "amount": 1,
+      "station": "hand",
+      "ingredients": [
+        { "item": "dirt", "amount": 4 },
+        { "item": "wood_planks", "amount": 3 }
+      ]
+    },
+    {
       "id": "craft_wood_hammer",
       "output": "wood_hammer",
       "amount": 1,

@@ -3,6 +3,9 @@ extends RefCounted
 
 ## Runtime enemy & boss state (HP, Poise/Stagger, Phase 2, telegraph states, net sync).
 
+const RAGE_DMG_STEP: float = 0.15
+const MAX_RAGE_STACKS: int = 10
+
 var id: int = 0
 var kind: String = "slime_voltaic"
 var name: String = "Slime Voltaico"
@@ -36,6 +39,23 @@ var hurt_flash: float = 0.0
 var ai_cooldown: float = 0.8
 var cycle_idx: int = 0
 var anim_time: float = 0.0
+var rage_stacks: int = 0
+
+
+func get_rage_damage_mult() -> float:
+	if not is_boss:
+		return 1.0
+	return 1.0 + float(rage_stacks) * RAGE_DMG_STEP
+
+
+func add_rage_stack(amount: int = 1) -> void:
+	if not is_boss:
+		return
+	rage_stacks = mini(MAX_RAGE_STACKS, rage_stacks + amount)
+
+
+func reset_rage() -> void:
+	rage_stacks = 0
 
 
 func half_w() -> float:
@@ -77,7 +97,7 @@ func apply_hit(damage: float, poise_dmg: float, knockback: Vector2) -> Dictionar
 		if not is_staggered():
 			state = "phase2_roar"
 			state_timer = 0.90
-			telegraph_color = "crimson"
+			telegraph_color = "none"
 			vel.x = 0.0
 
 	return {
@@ -123,7 +143,8 @@ func to_net_dict() -> Dictionary:
 		"phase": phase,
 		"state": state,
 		"telegraph": telegraph_color,
-		"flash": hurt_flash
+		"flash": hurt_flash,
+		"rage": rage_stacks
 	}
 
 
@@ -149,4 +170,5 @@ static func from_net_dict(d: Dictionary) -> EnemyEntity:
 	e.state = str(d.get("state", "idle"))
 	e.telegraph_color = str(d.get("telegraph", "none"))
 	e.hurt_flash = float(d.get("flash", 0.0))
+	e.rage_stacks = int(d.get("rage", 0))
 	return e

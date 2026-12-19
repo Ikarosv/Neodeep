@@ -1,0 +1,40 @@
+{
+  "id": "grass_variations",
+  "solid": true,
+  "tileSize": {
+    "h": 16,
+    "w": 16
+  },
+  "topTransparent": false,
+  "variationCount": 4,
+  "variations": [
+    {
+      "h": 16.0,
+      "index": 0.0,
+      "w": 16.0,
+      "x": 0.0,
+      "y": 0.0
+    },
+    {
+      "h": 16.0,
+      "index": 1.0,
+      "w": 16.0,
+      "x": 16.0,
+      "y": 0.0
+    },
+    {
+      "h": 16.0,
+      "index": 2.0,
+      "w": 16.0,
+      "x": 32.0,
+      "y": 0.0
+    },
+    {
+      "h": 16.0,
+      "index": 3.0,
+      "w": 16.0,
+      "x": 48.0,
+      "y": 0.0
+    }
+  ]
+}

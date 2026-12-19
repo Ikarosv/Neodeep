@@ -38,8 +38,8 @@ func compute_chunk_light(chunk: Chunk, world_gen: WorldGenerator, ambient_sky: C
 			var wy: int = base_wy + ly
 			var surf_y: int = world_gen.get_surface_y(wx)
 
-			# Sky light enters open tiles above surface without background walls
-			if bid == 0 and wid == 0 and wy <= surf_y + 1:
+			# Sky light enters open/non-solid tiles above surface without background walls
+			if not data_loader.is_block_solid(bid) and wid == 0 and wy <= surf_y + 1:
 				r_buf[idx] = maxi(r_buf[idx], sky_r)
 				g_buf[idx] = maxi(g_buf[idx], sky_g)
 				b_buf[idx] = maxi(b_buf[idx], sky_b)
@@ -96,4 +96,5 @@ func compute_chunk_light(chunk: Chunk, world_gen: WorldGenerator, ambient_sky: C
 		chunk.light_r[i] = clampi(r_buf[i], 0, 255)
 		chunk.light_g[i] = clampi(g_buf[i], 0, 255)
 		chunk.light_b[i] = clampi(b_buf[i], 0, 255)
+	chunk.light_version += 1
 	chunk.dirty_light = false
