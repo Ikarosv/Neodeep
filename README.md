@@ -1,5 +1,17 @@
 # Neodeep — Sandbox 2D Lateral
 
+Jogo sandbox 2D em Godot com exploração lateral, combate, construção e criação de itens.
+
+## Por onde começar
+
+- [src/main.gd](./src/main.gd)
+- [src/gameplay/player_entity.gd](./src/gameplay/player_entity.gd)
+- [src/core/save_manager.gd](./src/core/save_manager.gd)
+
+## Sugestão de validação
+
+Validar uma partida curta em que o jogador coleta recursos, cria um item, salva e volta ao mesmo estado.
+
 **Neodeep** é um jogo sandbox 2D gratuito (F2P justo, zero P2W), leve para PCs modestos (`OpenGL 3 / GL Compatibility`) e preparado para Mobile e Co-op desde o dia 1.
 
 - **Documentação completa (Obsidian):** `C:\Users\ikaro\Workspace\Cerebro Obsidian\Profissional\Neodeep\`
