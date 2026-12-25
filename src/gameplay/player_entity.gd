@@ -31,6 +31,9 @@ var stamina: float = 100.0
 var max_stamina: float = 100.0
 var energy: float = 60.0
 var max_energy: float = 60.0
+var oxygen: float = 100.0
+var max_oxygen: float = 100.0
+var in_rocket: bool = false
 
 # Tactical combat timers
 var iframe_timer: float = 0.0
@@ -51,6 +54,7 @@ var bard_buff_timer: float = 0.0
 var stealth_timer: float = 0.0
 var fall_peak_y: float = INF
 var last_fall_damage: float = 0.0
+var step_visual_offset_y: float = 0.0
 var defeated_bosses: Array[String] = []
 
 # 6 attributes (upgradable via Boss Cores & rare relics, no XP/Level)
@@ -292,6 +296,20 @@ func meets_item_requirements(item_def: Dictionary) -> Dictionary:
 		"ok": missing_parts.is_empty(),
 		"missing": ", ".join(missing_parts)
 	}
+
+
+func has_oxygen_suit(data_loader: DataLoader) -> bool:
+	if data_loader == null:
+		return false
+	for eq_val in equipment.values():
+		var eq_id: String = str(eq_val)
+		if eq_id == "neo_hood" or eq_id == "vacuum_suit_helm":
+			return true
+		if not eq_id.is_empty():
+			var eq_def: Dictionary = data_loader.get_item(eq_id)
+			if bool(eq_def.get("oxygen_suit", false)) or bool(eq_def.get("vacuum_sealed", false)):
+				return true
+	return false
 
 
 func has_info_capability(cap_key: String, data_loader: DataLoader) -> bool:

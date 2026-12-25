@@ -1,0 +1,291 @@
+{
+  "version": 1,
+  "world_sizes": {
+    "small": {
+      "label": "Pequeno (2048x512)",
+      "width_tiles": 2048,
+      "height_tiles": 512,
+      "wrap_x": true,
+      "sky_top_y": -120,
+      "space_top_y": -260,
+      "hell_bottom_y": 392
+    },
+    "medium": {
+      "label": "Médio (4096x768)",
+      "width_tiles": 4096,
+      "height_tiles": 768,
+      "wrap_x": true,
+      "sky_top_y": -168,
+      "space_top_y": -320,
+      "hell_bottom_y": 600
+    },
+    "large": {
+      "label": "Grande (8192x1024)",
+      "width_tiles": 8192,
+      "height_tiles": 1024,
+      "wrap_x": true,
+      "sky_top_y": -224,
+      "space_top_y": -380,
+      "hell_bottom_y": 800
+    },
+    "infinite": {
+      "label": "Infinito Horizontal",
+      "width_tiles": 0,
+      "height_tiles": 768,
+      "wrap_x": false,
+      "sky_top_y": -168,
+      "space_top_y": -320,
+      "hell_bottom_y": 600
+    }
+  },
+  "moon": {
+    "width_tiles": 1024,
+    "height_tiles": 256,
+    "wrap_x": true,
+    "sky_top_y": -96,
+    "bottom_y": 160,
+    "gravity_g": 0.16,
+    "orbit_period_sec": 360.0
+  },
+  "surface_biomes": {
+    "desert": {
+      "name": "Deserto",
+      "surface_block": "sand",
+      "subsoil_block": "sandstone",
+      "rock_block": "sandstone",
+      "wall_block": "dirt_wall",
+      "sky_color": "#7EB4E8",
+      "elevation_offset": 1.0,
+      "tags": ["dry", "surface", "arid"]
+    },
+    "plains": {
+      "name": "Planície",
+      "surface_block": "grass",
+      "subsoil_block": "dirt",
+      "rock_block": "stone",
+      "wall_block": "dirt_wall",
+      "sky_color": "#6AA8EC",
+      "elevation_offset": 0.0,
+      "tags": ["temperate", "open", "surface"]
+    },
+    "forest": {
+      "name": "Floresta",
+      "surface_block": "grass",
+      "subsoil_block": "dirt",
+      "rock_block": "stone",
+      "wall_block": "dirt_wall",
+      "sky_color": "#5E9EE6",
+      "elevation_offset": -1.0,
+      "tags": ["temperate", "safe_spawn", "surface"]
+    },
+    "jungle": {
+      "name": "Selva",
+      "surface_block": "jungle_grass",
+      "subsoil_block": "mud",
+      "rock_block": "stone",
+      "wall_block": "dirt_wall",
+      "sky_color": "#4F95C9",
+      "elevation_offset": -1.0,
+      "tags": ["humid", "dense", "surface"]
+    },
+    "mountain": {
+      "name": "Montanha",
+      "surface_block": "stone",
+      "subsoil_block": "stone",
+      "rock_block": "stone",
+      "wall_block": "stone_wall",
+      "sky_color": "#598FCC",
+      "elevation_offset": -12.0,
+      "tags": ["high_altitude", "rocky", "surface"]
+    },
+    "snow": {
+      "name": "Neve",
+      "surface_block": "snow",
+      "subsoil_block": "ice",
+      "rock_block": "ice",
+      "wall_block": "stone_wall",
+      "sky_color": "#7FA9D6",
+      "elevation_offset": -16.0,
+      "tags": ["cold", "high_altitude", "surface"]
+    }
+  },
+  "vertical_layers": {
+    "space": {
+      "name": "Espaço",
+      "gravity_min_g": 0.04,
+      "gravity_max_g": 0.60,
+      "priority": true,
+      "sky_color": "#04060F",
+      "tags": ["vacuum", "orbit"]
+    },
+    "sky": {
+      "name": "Céu",
+      "gravity_min_g": 0.60,
+      "gravity_max_g": 1.00,
+      "priority": true,
+      "sky_color": "#6EAEE8",
+      "tags": ["high_sky", "floating_islands"]
+    },
+    "surface": {
+      "name": "Superfície",
+      "depth_min_tiles": -26,
+      "depth_max_tiles": 16,
+      "gravity_g": 1.00,
+      "priority": false,
+      "tags": ["surface"]
+    },
+    "subsoil": {
+      "name": "Subsolo",
+      "depth_min_tiles": 16,
+      "depth_max_tiles": 56,
+      "gravity_g": 1.00,
+      "priority": false,
+      "tags": ["underground", "inherits_biome"]
+    },
+    "caverns": {
+      "name": "Cavernas",
+      "depth_min_tiles": 56,
+      "depth_max_tiles": 120,
+      "gravity_g": 1.00,
+      "priority": false,
+      "tags": ["underground", "inherits_biome"]
+    },
+    "neocrystal": {
+      "name": "Neo-Cristal",
+      "depth_min_tiles": 120,
+      "depth_max_tiles": 220,
+      "gravity_g": 1.00,
+      "priority": true,
+      "sky_color": "#0A1A2E",
+      "tags": ["underground", "priority_layer", "crystal"]
+    },
+    "deep_abyss": {
+      "name": "Abismo Profundo",
+      "depth_min_tiles": 220,
+      "depth_max_tiles": 310,
+      "gravity_min_g": 1.00,
+      "gravity_max_g": 1.15,
+      "priority": true,
+      "sky_color": "#0D061A",
+      "tags": ["underground", "priority_layer", "abyss"]
+    },
+    "hell": {
+      "name": "Submundo",
+      "depth_min_tiles": 310,
+      "depth_max_tiles": 9999,
+      "gravity_min_g": 1.15,
+      "gravity_max_g": 1.25,
+      "priority": true,
+      "sky_color": "#2A0B0A",
+      "tags": ["underground", "priority_layer", "volcanic"]
+    }
+  },
+  "spawn_rules": {
+    "enemies": [
+      {
+        "body": "planet",
+        "layer": "surface",
+        "family": "*",
+        "night_only": true,
+        "kind": "slime_voltaic",
+        "airborne": false
+      },
+      {
+        "body": "planet",
+        "layer": "sky",
+        "family": "*",
+        "night_only": false,
+        "kind": "cavern_wraith",
+        "airborne": true
+      },
+      {
+        "body": "planet",
+        "layer": "space",
+        "family": "*",
+        "night_only": false,
+        "kind": "cavern_wraith",
+        "airborne": true
+      },
+      {
+        "body": "planet",
+        "layer": "subsoil",
+        "family": "*",
+        "night_only": false,
+        "kind": "cavern_wraith",
+        "airborne": true
+      },
+      {
+        "body": "planet",
+        "layer": "caverns",
+        "family": "*",
+        "night_only": false,
+        "kind": "cavern_wraith",
+        "airborne": true
+      },
+      {
+        "body": "planet",
+        "layer": "neocrystal",
+        "family": "*",
+        "night_only": false,
+        "kind": "cavern_wraith",
+        "airborne": true
+      },
+      {
+        "body": "planet",
+        "layer": "deep_abyss",
+        "family": "*",
+        "night_only": false,
+        "kind": "cavern_wraith",
+        "airborne": true
+      },
+      {
+        "body": "planet",
+        "layer": "hell",
+        "family": "*",
+        "night_only": false,
+        "kind": "slime_voltaic",
+        "airborne": false
+      },
+      {
+        "body": "moon",
+        "layer": "*",
+        "family": "lunar",
+        "night_only": false,
+        "kind": "cavern_wraith",
+        "airborne": true
+      }
+    ],
+    "bosses": [
+      {
+        "id": "boss_ironroot_warden",
+        "body": "planet",
+        "layers": ["surface", "sky"],
+        "families": ["forest", "plains", "jungle"]
+      },
+      {
+        "id": "boss_voltaic_golem",
+        "body": "planet",
+        "layers": ["subsoil", "caverns", "neocrystal"],
+        "families": ["desert", "mountain", "snow", "forest", "plains", "jungle"]
+      },
+      {
+        "id": "boss_abyssal_echo_lady",
+        "body": "planet",
+        "layers": ["deep_abyss", "hell"],
+        "families": ["*"]
+      },
+      {
+        "id": "boss_neo_sovereign",
+        "body": "planet",
+        "layers": ["deep_abyss", "hell", "space"],
+        "families": ["*"]
+      },
+      {
+        "id": "boss_neo_sovereign",
+        "body": "moon",
+        "layers": ["*"],
+        "families": ["lunar"]
+      }
+    ]
+  }
+}

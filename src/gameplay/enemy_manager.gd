@@ -34,12 +34,14 @@ const WORLD_TYPE_LABELS: Dictionary = {
 
 var world_type: String = "standard"
 var enemy_damage_mult: float = 1.0
+var rocket_ref: RocketController = null
 
 var enemies: Dictionary = {} # id -> EnemyEntity
 var projectiles: Array[Dictionary] = []
 var allies: Array[Dictionary] = [] # Summoner wisps & Engineer turrets
 var zones: Array[Dictionary] = [] # Sanctuary, acid_pool, bard_wave
 var death_effects: Array[Dictionary] = [] # Post-death boss corpse/crumble animations
+var pending_damage_events: Array[Dictionary] = [] # {pos: Vector2, amount: float}
 var active_boss_id: int = -1
 
 var _next_id: int = 1
@@ -63,6 +65,7 @@ func clear() -> void:
 	allies.clear()
 	zones.clear()
 	death_effects.clear()
+	pending_damage_events.clear()
 	active_boss_id = -1
 	_next_id = 1
 	_next_proj_id = 1
@@ -315,12 +318,20 @@ func player_melee_attack(player: PlayerEntity, item_def: Dictionary, aim_world: 
 			if bool(res.get("stealth_strike", false)):
 				consumed_stealth = true
 			var kb: Vector2 = Vector2(float(swing_dir) * 140.0, -110.0)
+			var prev_hp_m: float = e.hp
 			var apply_res: Dictionary = e.apply_hit(float(res["damage"]), float(res["stagger"]), kb)
+			var eff_m: float = prev_hp_m - e.hp
+			if eff_m > 0.0:
+				pending_damage_events.append({"pos": e.pos + Vector2(0.0, -e.half_h() - 8.0), "amount": eff_m})
 			var killed_now: bool = bool(apply_res["killed"])
 			var bleed_proc: bool = false
 			var bleed_dmg: float = 0.0
 			if not killed_now and bleed_amt > 0.0:
+				var prev_hp_b: float = e.hp
 				var bres: Dictionary = e.apply_bleed(bleed_amt)
+				var eff_b: float = prev_hp_b - e.hp
+				if eff_b > 0.0:
+					pending_damage_events.append({"pos": e.pos + Vector2(6.0, -e.half_h() - 14.0), "amount": eff_b})
 				bleed_proc = bool(bres["procced"])
 				bleed_dmg = float(bres["damage"])
 				killed_now = killed_now or bool(bres["killed"])
@@ -393,6 +404,9 @@ func step(
 				_step_wraith(e, target, players, dt, events)
 
 			_move_enemy(e, chunk_mgr, dt)
+			var topo_e: WorldTopology = chunk_mgr.get_active_topology()
+			if topo_e != null and topo_e.wrap_x:
+				e.pos.x = topo_e.wrap_world_x(e.pos.x)
 
 	for eid in dead_ids:
 		if enemies.has(eid):
@@ -435,29 +449,52 @@ func _step_spawner(dt: float, chunk_mgr: ChunkManager, players: Dictionary, day_
 
 	var p_vals: Array = players.values()
 	var pl: PlayerEntity = p_vals[randi() % p_vals.size()] as PlayerEntity
+	var ptx: int = floori(pl.pos.x / TILE_SIZE)
 	var pty: int = floori(pl.pos.y / TILE_SIZE)
-	var is_underground: bool = pty > 22
 	var is_night: bool = day_night != null and day_night.is_night()
-	if not is_underground and not is_night:
-		return
+	var spawn_kind: String = ""
+	var is_airborne: bool = false
+
+	if chunk_mgr.is_experimental() and chunk_mgr.data_loader != null:
+		var ctx: Dictionary = chunk_mgr.get_biome_context_at(ptx, pty)
+		var rule: Dictionary = _match_spawn_rule(ctx, is_night, chunk_mgr.data_loader)
+		if rule.is_empty():
+			return
+		spawn_kind = str(rule.get("kind", "slime_voltaic"))
+		is_airborne = bool(rule.get("airborne", spawn_kind == "cavern_wraith"))
+	else:
+		var is_underground: bool = pty > 22
+		if not is_underground and not is_night:
+			return
+		spawn_kind = "cavern_wraith" if is_underground else "slime_voltaic"
+		is_airborne = (spawn_kind == "cavern_wraith")
 
 	var side: int = -1 if randf() < 0.5 else 1
+	var topo: WorldTopology = chunk_mgr.get_active_topology()
 	# Terraria-style offscreen ring strictly outside SAFE_VIEW_HALF_W/H for ALL players
-	var wx: int = floori(pl.pos.x / TILE_SIZE) + side * randi_range(SPAWN_MIN_TILES_X, SPAWN_MAX_TILES_X)
-	var spawn_kind: String = "cavern_wraith" if is_underground else "slime_voltaic"
+	var raw_wx: int = ptx + side * randi_range(SPAWN_MIN_TILES_X, SPAWN_MAX_TILES_X)
+	var wx: int = topo.wrap_tile_x(raw_wx) if topo != null else raw_wx
 
-	if spawn_kind == "slime_voltaic":
+	if not is_airborne:
 		var sy: int = chunk_mgr.world_gen.get_surface_y(wx)
-		var spawn_p: Vector2 = Vector2((float(wx) + 0.5) * TILE_SIZE, float(sy) * TILE_SIZE - 11.0)
-		var ground_ok: bool = chunk_mgr.is_solid_at(wx, sy)
+		var spawn_y: float = float(sy) * TILE_SIZE - 11.0
+		if chunk_mgr.is_experimental() and pty > sy + 40:
+			# Deep/Hell grounded spawn near player's vertical band
+			var found_gy: float = _find_ground_y(float(wx) * TILE_SIZE, pl.pos.y, chunk_mgr)
+			spawn_y = found_gy - 11.0
+		var spawn_p: Vector2 = Vector2((float(wx) + 0.5) * TILE_SIZE, spawn_y)
+		var ground_tx: int = floori(spawn_p.x / TILE_SIZE)
+		var ground_ty: int = floori((spawn_p.y + 12.0) / TILE_SIZE)
+		var ground_ok: bool = chunk_mgr.is_solid_at(ground_tx, ground_ty)
 		for dx in [-1, 0, 1]:
-			if chunk_mgr.is_solid_at(wx + dx, sy - 1) or chunk_mgr.is_solid_at(wx + dx, sy - 2):
+			if chunk_mgr.is_solid_at(ground_tx + dx, ground_ty - 1) or chunk_mgr.is_solid_at(ground_tx + dx, ground_ty - 2):
 				ground_ok = false
 				break
-		if ground_ok and _is_offscreen_for_all(spawn_p, players):
+		if ground_ok and _is_offscreen_for_all_topo(spawn_p, players, topo):
 			var sl: EnemyEntity = spawn_enemy(spawn_kind, spawn_p, players.size())
+			_apply_biome_depth_scaling(sl, chunk_mgr, spawn_p)
 			sl.on_ground = true
-			sl.is_nocturnal = true
+			sl.is_nocturnal = (not chunk_mgr.is_experimental()) or (pty <= sy + 16)
 	else:
 		for wy_off in range(-8, 9):
 			var wy: int = pty + wy_off
@@ -471,9 +508,108 @@ func _step_spawner(dt: float, chunk_mgr: ChunkManager, players: Dictionary, day_
 					break
 			if air_ok:
 				var spawn_w: Vector2 = Vector2((float(wx) + 0.5) * TILE_SIZE, float(wy) * TILE_SIZE)
-				if _is_offscreen_for_all(spawn_w, players):
-					spawn_enemy(spawn_kind, spawn_w, players.size())
+				if _is_offscreen_for_all_topo(spawn_w, players, topo):
+					var ew: EnemyEntity = spawn_enemy(spawn_kind, spawn_w, players.size())
+					_apply_biome_depth_scaling(ew, chunk_mgr, spawn_w)
 					return
+
+
+static func get_layer_hp_mult(layer_id: String, body_id: String) -> float:
+	if body_id == "moon":
+		return 1.75
+	if layer_id == "hell":
+		return 1.85
+	if layer_id == "deep_abyss":
+		return 1.60
+	if layer_id == "neocrystal":
+		return 1.35
+	if layer_id == "caverns":
+		return 1.15
+	return 1.0
+
+
+func _apply_biome_depth_scaling(e: EnemyEntity, chunk_mgr: ChunkManager, world_pos: Vector2) -> void:
+	if e == null or chunk_mgr == null or not chunk_mgr.is_experimental():
+		return
+	var ctx: Dictionary = chunk_mgr.get_biome_context_at(floori(world_pos.x / TILE_SIZE), floori(world_pos.y / TILE_SIZE))
+	var layer_id: String = str(ctx.get("layer", "surface"))
+	var fam: String = str(ctx.get("family", "forest"))
+	var body_id: String = str(ctx.get("body", "planet"))
+	var mult: float = get_layer_hp_mult(layer_id, body_id)
+	e.max_hp = roundf(e.max_hp * mult)
+	e.hp = e.max_hp
+	if body_id == "moon":
+		e.name = "Drone Lunar"
+	elif layer_id == "hell":
+		e.name = "Diabrete de Magma"
+	elif layer_id == "surface":
+		if fam == "desert":
+			e.name = "Perseguidor do Deserto"
+		elif fam == "snow":
+			e.name = "Espírito de Geada"
+		elif fam == "jungle":
+			e.name = "Rastejador da Selva"
+
+
+func _match_spawn_rule(ctx: Dictionary, is_night: bool, data_loader: DataLoader) -> Dictionary:
+	var rules: Array = data_loader.world_biomes_exp.get("spawn_rules", {}).get("enemies", [])
+	var body_id: String = str(ctx.get("body", "planet"))
+	var layer_id: String = str(ctx.get("layer", "surface"))
+	var family: String = str(ctx.get("family", "forest"))
+	for r_val in rules:
+		if typeof(r_val) != TYPE_DICTIONARY:
+			continue
+		var r: Dictionary = r_val
+		var rb: String = str(r.get("body", "*"))
+		var rl: String = str(r.get("layer", "*"))
+		var rf: String = str(r.get("family", "*"))
+		if rb != "*" and rb != body_id:
+			continue
+		if rl != "*" and rl != layer_id:
+			continue
+		if rf != "*" and rf != family:
+			continue
+		if bool(r.get("night_only", false)) and not is_night:
+			continue
+		return r
+	return {}
+
+
+static func get_eligible_bosses_at(wx: int, wy: int, chunk_mgr: ChunkManager, data_loader: DataLoader) -> Array[String]:
+	var out: Array[String] = []
+	if chunk_mgr == null or data_loader == null:
+		return out
+	var ctx: Dictionary = chunk_mgr.get_biome_context_at(wx, wy)
+	var body_id: String = str(ctx.get("body", "planet"))
+	var layer_id: String = str(ctx.get("layer", "surface"))
+	var family: String = str(ctx.get("family", "forest"))
+	var rules: Array = data_loader.world_biomes_exp.get("spawn_rules", {}).get("bosses", [])
+	for r_val in rules:
+		if typeof(r_val) != TYPE_DICTIONARY:
+			continue
+		var r: Dictionary = r_val
+		var rb: String = str(r.get("body", "*"))
+		if rb != "*" and rb != body_id:
+			continue
+		var layers: Array = r.get("layers", ["*"])
+		if not ("*" in layers) and not (layer_id in layers):
+			continue
+		var fams: Array = r.get("families", ["*"])
+		if not ("*" in fams) and not (family in fams):
+			continue
+		var bid: String = str(r.get("id", ""))
+		if not bid.is_empty() and not out.has(bid):
+			out.append(bid)
+	return out
+
+
+func _is_offscreen_for_all_topo(world_pos: Vector2, players: Dictionary, topo: WorldTopology) -> bool:
+	for p_val in players.values():
+		var other: PlayerEntity = p_val as PlayerEntity
+		var dx: float = absf(topo.shortest_dx(other.pos.x, world_pos.x)) if topo != null else absf(world_pos.x - other.pos.x)
+		if dx <= SAFE_VIEW_HALF_W and absf(world_pos.y - other.pos.y) <= SAFE_VIEW_HALF_H:
+			return false
+	return true
 
 
 func _is_offscreen_for_all(world_pos: Vector2, players: Dictionary) -> bool:
@@ -1007,6 +1143,13 @@ func _spawn_parry_spark(impact_pos: Vector2, facing_dir: int = 1) -> void:
 	})
 
 
+func _apply_enemy_damage(pl: PlayerEntity, eff_dmg: float, can_parry: bool) -> Dictionary:
+	if pl != null and pl.in_rocket and rocket_ref != null and rocket_ref.active:
+		var h_dmg: float = rocket_ref.take_hull_damage(eff_dmg, pl)
+		return {"result": "hit" if h_dmg > 0.0 else "dodged", "damage": h_dmg, "parry_poise": 0.0, "hull": true}
+	return CombatSystem.resolve_damage_to_player(pl, eff_dmg, can_parry)
+
+
 func _boss_hit_box(e: EnemyEntity, center: Vector2, half_ext: Vector2, dmg: float, can_parry: bool, players: Dictionary, events: Array[String]) -> void:
 	if e.attack_did_hit:
 		return
@@ -1017,7 +1160,7 @@ func _boss_hit_box(e: EnemyEntity, center: Vector2, half_ext: Vector2, dmg: floa
 		var pl: PlayerEntity = p_val as PlayerEntity
 		var p_rect: Rect2 = Rect2(pl.pos.x - PlayerEntity.HALF_W, pl.pos.y - PlayerEntity.HALF_H, PlayerEntity.WIDTH, PlayerEntity.HEIGHT)
 		if box.intersects(p_rect):
-			var res: Dictionary = CombatSystem.resolve_damage_to_player(pl, eff_dmg, can_parry)
+			var res: Dictionary = _apply_enemy_damage(pl, eff_dmg, can_parry)
 			var r_type: String = str(res["result"])
 			if r_type == "parry":
 				_spawn_parry_spark(pl.pos + Vector2(float(pl.facing) * 16.0, -4.0), pl.facing)
@@ -1054,7 +1197,7 @@ func _check_contact_damage(e: EnemyEntity, players: Dictionary, dmg: float, can_
 		var pl: PlayerEntity = p_val as PlayerEntity
 		var p_rect: Rect2 = Rect2(pl.pos.x - PlayerEntity.HALF_W, pl.pos.y - PlayerEntity.HALF_H, PlayerEntity.WIDTH, PlayerEntity.HEIGHT)
 		if e_rect.intersects(p_rect):
-			var res: Dictionary = CombatSystem.resolve_damage_to_player(pl, eff_dmg, can_parry)
+			var res: Dictionary = _apply_enemy_damage(pl, eff_dmg, can_parry)
 			if str(res["result"]) == "parry":
 				_spawn_parry_spark((pl.pos + e.pos) * 0.5, pl.facing)
 				var kb: Vector2 = Vector2(float(-e.facing) * 180.0, -140.0)
@@ -1194,7 +1337,11 @@ func _step_zones(dt: float, players: Dictionary, drop_mgr: DropManager, events: 
 					var e: EnemyEntity = enemies[k] as EnemyEntity
 					if e.hp > 0.0 and e.pos.distance_to(zpos) <= (rad + e.half_w()):
 						e.corroded_timer = 2.0
+						var prev_hp_z: float = e.hp
 						var res: Dictionary = e.apply_hit(float(z["power"]), 0.0, Vector2.ZERO)
+						var eff_z: float = prev_hp_z - e.hp
+						if eff_z > 0.0:
+							pending_damage_events.append({"pos": e.pos + Vector2(0.0, -e.half_h() - 8.0), "amount": eff_z})
 						if bool(res["killed"]):
 							_handle_enemy_death(e, players, drop_mgr, events)
 							if e.id == active_boss_id:
@@ -1276,7 +1423,7 @@ func _step_projectiles(dt: float, chunk_mgr: ChunkManager, players: Dictionary, 
 						continue
 					var p_rect: Rect2 = Rect2(pl.pos.x - PlayerEntity.HALF_W, pl.pos.y - PlayerEntity.HALF_H, PlayerEntity.WIDTH, PlayerEntity.HEIGHT)
 					if p_rect.intersects(pr_rect):
-						var res: Dictionary = CombatSystem.resolve_damage_to_player(pl, eff_dmg, bool(p["can_parry"]))
+						var res: Dictionary = _apply_enemy_damage(pl, eff_dmg, bool(p["can_parry"]))
 						var r_type: String = str(res["result"])
 						if r_type == "parry":
 							_spawn_parry_spark(pos, pl.facing)
@@ -1348,7 +1495,11 @@ func _step_projectiles(dt: float, chunk_mgr: ChunkManager, players: Dictionary, 
 						if ranged_res == "resisted":
 							dmg *= BOSS_RANGED_RESIST_MULT
 						var kb: Vector2 = Vector2(signf(vel.x) * 90.0, -70.0)
+						var prev_hp_p: float = e.hp
 						var apply_res: Dictionary = e.apply_hit(dmg, float(p["stagger"]), kb)
+						var eff_p: float = prev_hp_p - e.hp
+						if eff_p > 0.0:
+							pending_damage_events.append({"pos": e.pos + Vector2(0.0, -e.half_h() - 8.0), "amount": eff_p})
 						if kind == "acid_flask":
 							e.corroded_timer = 2.5
 							var pool_y2: float = _find_ground_y(e.pos.x, e.pos.y, chunk_mgr) - 4.0
@@ -1484,7 +1635,8 @@ func _move_enemy(e: EnemyEntity, chunk_mgr: ChunkManager, dt: float) -> void:
 		e.pos += e.vel * dt
 		return
 
-	e.vel.y = minf(MAX_FALL_SPEED, e.vel.y + GRAVITY * dt)
+	var grav_g: float = chunk_mgr.get_gravity_scale_at(e.pos)
+	e.vel.y = minf(MAX_FALL_SPEED * maxf(0.32, sqrt(grav_g)), e.vel.y + GRAVITY * grav_g * dt)
 	var nx: float = e.pos.x + e.vel.x * dt
 	if not _collides_enemy(Vector2(nx, e.pos.y), e, chunk_mgr):
 		e.pos.x = nx

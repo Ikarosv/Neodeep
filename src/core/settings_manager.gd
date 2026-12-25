@@ -4,6 +4,8 @@ extends RefCounted
 ## Persistent user settings (HUD numbers, screen shake, adaptive touch controls).
 
 var show_resource_numbers: bool = true
+var show_combat_numbers: bool = true
+var pause_on_settings_sp: bool = true
 var screen_shake: bool = true
 var touch_controls_mode: String = "auto" # auto | on | off
 var master_volume: float = 0.8
@@ -15,6 +17,8 @@ var equipped_cosmetics: Dictionary = {"cape": "", "aura": "", "pet": ""}
 func to_dict() -> Dictionary:
 	return {
 		"show_resource_numbers": show_resource_numbers,
+		"show_combat_numbers": show_combat_numbers,
+		"pause_on_settings_sp": pause_on_settings_sp,
 		"screen_shake": screen_shake,
 		"touch_controls_mode": touch_controls_mode,
 		"master_volume": master_volume,
@@ -26,6 +30,8 @@ func to_dict() -> Dictionary:
 
 func from_dict(d: Dictionary) -> void:
 	show_resource_numbers = bool(d.get("show_resource_numbers", true))
+	show_combat_numbers = bool(d.get("show_combat_numbers", true))
+	pause_on_settings_sp = bool(d.get("pause_on_settings_sp", true))
 	screen_shake = bool(d.get("screen_shake", true))
 	var mode: String = str(d.get("touch_controls_mode", "auto"))
 	touch_controls_mode = mode if mode in ["auto", "on", "off"] else "auto"

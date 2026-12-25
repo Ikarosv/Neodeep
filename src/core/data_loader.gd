@@ -10,6 +10,7 @@ var recipes: Array = []
 var biomes: Array = []
 var classes: Array = []
 var bosses: Array = []
+var world_biomes_exp: Dictionary = {}
 var loaded_mods: Array[Dictionary] = []
 
 
@@ -21,6 +22,7 @@ func load_all(mods_root: String = "user://mods") -> bool:
 	biomes.clear()
 	classes.clear()
 	bosses.clear()
+	world_biomes_exp.clear()
 	loaded_mods.clear()
 
 	var blocks_data: Variant = _read_json("res://data/blocks.json")
@@ -56,6 +58,10 @@ func load_all(mods_root: String = "user://mods") -> bool:
 	var bosses_data: Variant = _read_json("res://data/bosses.json")
 	if typeof(bosses_data) == TYPE_DICTIONARY and bosses_data.has("bosses"):
 		bosses = bosses_data["bosses"]
+
+	var exp_data: Variant = _read_json("res://data/world_biomes_exp.json")
+	if typeof(exp_data) == TYPE_DICTIONARY:
+		world_biomes_exp = exp_data
 
 	load_mods(mods_root)
 	return not blocks_by_id.is_empty() and not items_by_id.is_empty()

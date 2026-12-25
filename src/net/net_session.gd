@@ -7,22 +7,29 @@ signal session_started(is_host: bool, seed_val: int)
 signal session_failed(reason: String)
 signal block_changed(wx: int, wy: int, block_id: int, is_wall: bool)
 signal feedback_message(msg: String)
+signal combat_feedback(world_pos: Vector2, amount: float, is_heal: bool)
 signal peer_joined(peer_id: int)
 signal peer_left(peer_id: int)
 
 const DEFAULT_PORT: int = 7777
-const MAX_REACH_TILES: float = 9.0
+const MAX_REACH_TILES: float = 5.5
 
 var is_active: bool = false
 var is_host: bool = true
+var debug_mode: bool = false
 var world_seed: int = 2026
 var world_type: String = "standard"
+var world_mode: String = "legacy" # "legacy" | "experimental"
+var world_size: String = "legacy" # "legacy" | "small" | "medium" | "large" | "infinite"
+var save_slot_name: String = "world_1"
 
 var chunk_mgr: ChunkManager
 var drop_mgr: DropManager
 var day_night: DayNightCycle
 var enemy_mgr: EnemyManager
 var base_mgr: BaseManager
+var exploration_map: ExplorationMap = ExplorationMap.new()
+var rocket: RocketController = RocketController.new()
 var data_loader: DataLoader
 const BLOCK_DAMAGE_TTL: float = 6.0
 const BLOCK_DAMAGE_CULL_DIST: float = 900.0
@@ -36,7 +43,7 @@ func setup(p_data: DataLoader) -> void:
 	data_loader = p_data
 
 
-func start_solo(p_seed: int, p_flat: bool = false, p_world_type: String = "standard") -> void:
+func start_solo(p_seed: int, p_flat: bool = false, p_world_type: String = "standard", p_exp_size: String = "") -> void:
 	stop_session()
 	world_seed = p_seed
 	world_type = p_world_type if EnemyManager.WORLD_TYPE_DAMAGE_MULT.has(p_world_type) else "standard"
@@ -45,12 +52,27 @@ func start_solo(p_seed: int, p_flat: bool = false, p_world_type: String = "stand
 	if is_inside_tree():
 		multiplayer.multiplayer_peer = null
 	day_night = DayNightCycle.new()
-	chunk_mgr = ChunkManager.new(world_seed, data_loader, p_flat)
+	var exp_cfg: Dictionary = {}
+	if not p_exp_size.is_empty() and p_exp_size != "legacy":
+		world_mode = "experimental"
+		world_size = p_exp_size
+		save_slot_name = "world_exp_1"
+		exp_cfg = {"enabled": true, "size_id": p_exp_size}
+	else:
+		world_mode = "legacy"
+		world_size = "legacy"
+		save_slot_name = "world_1"
+	chunk_mgr = ChunkManager.new(world_seed, data_loader, p_flat, exp_cfg)
+	if chunk_mgr.is_experimental():
+		chunk_mgr.structure_chests_generated.connect(_on_structure_chests_generated)
 	chunk_mgr.update_ambient_sky(day_night.get_ambient_sky_light())
 	drop_mgr = DropManager.new()
 	enemy_mgr = EnemyManager.new()
 	enemy_mgr.set_world_type(world_type)
 	base_mgr = BaseManager.new()
+	exploration_map.clear()
+	rocket.reset()
+	enemy_mgr.rocket_ref = rocket
 	_spawn_player_record(1, "Viajante")
 	session_started.emit(true, world_seed)
 
@@ -111,6 +133,7 @@ func stop_session() -> void:
 	day_night = null
 	enemy_mgr = null
 	base_mgr = null
+	rocket.reset()
 	is_active = false
 
 
@@ -360,17 +383,49 @@ func step_drops(dt: float) -> void:
 				rpc_id(pid, "_rpc_sync_inventory", (players[pid] as PlayerEntity).inventory.to_array())
 
 
+func _on_structure_chests_generated(chests: Array[Dictionary]) -> void:
+	if chunk_mgr == null or base_mgr == null or data_loader == null:
+		return
+	var chest_bid: int = data_loader.get_block_id("wood_chest")
+	for c_val in chests:
+		var c: Dictionary = c_val
+		var b_id: String = str(c.get("body", "planet"))
+		var wx: int = int(c.get("wx", 0))
+		var wy: int = int(c.get("wy", 0))
+		var tier: String = str(c.get("tier", "ruin"))
+		var pkey: String = "%s:%d,%d" % [b_id, wx, wy]
+		if chunk_mgr.populated_structure_chests.has(pkey):
+			continue
+		if b_id == chunk_mgr.active_body and chunk_mgr.get_block_at(wx, wy) != chest_bid:
+			continue
+		var ck: String = BaseManager.key_from_tile(wx, wy)
+		base_mgr.chests[ck] = StructureGenerator.generate_loot(world_seed, wx, wy, tier)
+		chunk_mgr.populated_structure_chests[pkey] = true
+
+
 func step_simulation(dt: float) -> void:
 	if not is_active or chunk_mgr == null:
 		return
-	if day_night != null and day_night.step(dt):
+	if chunk_mgr.orbital_state != null:
+		chunk_mgr.orbital_state.step(dt)
+	if chunk_mgr.is_experimental() and chunk_mgr.orbital_state != null and day_night != null:
+		var ref_pl: PlayerEntity = get_local_player()
+		var ref_x: float = ref_pl.pos.x if ref_pl != null else 0.0
+		if chunk_mgr.active_body == "planet":
+			var lst: float = chunk_mgr.orbital_state.get_local_solar_time(ref_x, chunk_mgr.planet_topology)
+			if day_night.sync_from_orbital(lst):
+				chunk_mgr.update_ambient_sky(day_night.get_ambient_sky_light())
+	elif day_night != null and day_night.step(dt):
 		chunk_mgr.update_ambient_sky(day_night.get_ambient_sky_light())
+	if chunk_mgr.is_experimental():
+		chunk_mgr.step_chunk_budget(2)
 
 	step_drops(dt)
 	_step_block_damage(dt)
 
 	if enemy_mgr != null:
 		var evs: Array[String] = enemy_mgr.step(dt, chunk_mgr, players, drop_mgr, day_night, data_loader, is_host)
+		_drain_enemy_damage_feedback()
 		for msg in evs:
 			if is_host:
 				_broadcast_feedback(msg)
@@ -380,6 +435,16 @@ func step_simulation(dt: float) -> void:
 		for msg in bevs:
 			if is_host:
 				_broadcast_feedback(msg)
+
+
+func _drain_enemy_damage_feedback() -> void:
+	if enemy_mgr == null or enemy_mgr.pending_damage_events.is_empty():
+		return
+	for dev in enemy_mgr.pending_damage_events:
+		var amt: float = float(dev.get("amount", 0.0))
+		if amt > 0.0:
+			combat_feedback.emit(dev.get("pos", Vector2.ZERO) as Vector2, amt, false)
+	enemy_mgr.pending_damage_events.clear()
 
 
 func send_local_player_snapshot() -> void:
@@ -467,7 +532,9 @@ func _can_reach(pid: int, wx: int, wy: int) -> bool:
 	if p == null:
 		return false
 	var tile_center: Vector2 = Vector2((float(wx) + 0.5) * 16.0, (float(wy) + 0.5) * 16.0)
-	return p.pos.distance_to(tile_center) <= MAX_REACH_TILES * 16.0
+	var topo: WorldTopology = chunk_mgr.get_active_topology() if chunk_mgr != null else null
+	var dist: float = topo.periodic_distance(p.pos, tile_center) if topo != null else p.pos.distance_to(tile_center)
+	return dist <= MAX_REACH_TILES * 16.0
 
 
 func _has_active_peer() -> bool:
@@ -526,10 +593,15 @@ func _step_block_damage(dt: float) -> void:
 
 
 func _server_apply_mine(pid: int, wx: int, wy: int) -> void:
-	if not _can_reach(pid, wx, wy):
-		return
 	var pl: PlayerEntity = players.get(pid, null) as PlayerEntity
 	if pl == null:
+		return
+	# Authoritative block: manual mining is ALWAYS disabled while boarded (even in debug)
+	# unless future ship-mounted mining equipment is installed.
+	if pl.in_rocket and (rocket == null or not rocket.can_mine_with_ship_equipment()):
+		mining_state.erase(pid)
+		return
+	if not _can_reach(pid, wx, wy):
 		return
 	var tool_power: int = pl.get_selected_tool_power(data_loader)
 	var axe_power: int = pl.get_selected_axe_power(data_loader)
@@ -538,24 +610,28 @@ func _server_apply_mine(pid: int, wx: int, wy: int) -> void:
 	var cur_block: int = chunk_mgr.get_block_at(wx, wy)
 	if cur_block != 0:
 		var bdef: Dictionary = data_loader.get_block(cur_block)
+		if bool(bdef.get("unbreakable", false)):
+			mining_state.erase(pid)
+			return
 		var bcode: String = str(bdef.get("code", ""))
 		var hardness: int = maxi(1, int(bdef.get("hardness", 1)))
 		var is_tree: bool = (bcode == "wood" or bcode == "leaves")
 		var eff_power: int = maxi(axe_power + 1, tool_power) if is_tree else tool_power
-		if (not is_tree) and hardness > tool_power:
+		if (not debug_mode) and (not is_tree) and hardness > tool_power:
 			mining_state.erase(pid)
 			_emit_feedback_to(pid, "Picareta insuficiente (Poder %d)" % hardness)
 			return
 
 		var target_tile: Vector2i = Vector2i(wx, wy)
-		var prev_st: Dictionary = block_damage.get(target_tile, {})
-		var cur_dmg: float = float(prev_st.get("dmg", 0.0))
-		var max_dmg: float = float(hardness) * 100.0
-		cur_dmg += float(maxi(1, eff_power)) * 20.0
-		if cur_dmg < max_dmg:
-			block_damage[target_tile] = {"dmg": cur_dmg, "max_dmg": max_dmg, "age": 0.0}
-			mining_state[pid] = {"tile": target_tile, "dmg": cur_dmg, "max_dmg": max_dmg}
-			return
+		if not debug_mode:
+			var prev_st: Dictionary = block_damage.get(target_tile, {})
+			var cur_dmg: float = float(prev_st.get("dmg", 0.0))
+			var max_dmg: float = float(hardness) * 100.0
+			cur_dmg += float(maxi(1, eff_power)) * 20.0
+			if cur_dmg < max_dmg:
+				block_damage[target_tile] = {"dmg": cur_dmg, "max_dmg": max_dmg, "age": 0.0}
+				mining_state[pid] = {"tile": target_tile, "dmg": cur_dmg, "max_dmg": max_dmg}
+				return
 		block_damage.erase(target_tile)
 		mining_state.erase(pid)
 
@@ -563,6 +639,8 @@ func _server_apply_mine(pid: int, wx: int, wy: int) -> void:
 		if base_mgr != null:
 			base_mgr.on_block_mined(wx, wy, bcode, drop_mgr)
 		chunk_mgr.set_block_at(wx, wy, 0, true)
+		if exploration_map != null:
+			exploration_map.refresh_chunk(chunk_mgr.canonical_chunk(ChunkManager.world_to_chunk(wx, wy)), chunk_mgr)
 		block_changed.emit(wx, wy, 0, false)
 		if drop_code != null and not str(drop_code).is_empty() and drop_mgr != null:
 			drop_mgr.spawn_drop(str(drop_code), 1, tile_center, Vector2(randf_range(-38.0, 38.0), -110.0), 0.10)
@@ -575,7 +653,7 @@ func _server_apply_mine(pid: int, wx: int, wy: int) -> void:
 	mining_state.erase(pid)
 	var cur_wall: int = chunk_mgr.get_wall_at(wx, wy)
 	if cur_wall != 0:
-		if pl.get_selected_wall_power(data_loader) <= 0:
+		if (not debug_mode) and pl.get_selected_wall_power(data_loader) <= 0:
 			return
 		var wdef: Dictionary = data_loader.get_block(cur_wall)
 		var drop_wall: Variant = wdef.get("drop_item", null)
@@ -804,6 +882,28 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 
 	var use_dur: float = float(item_def.get("use_duration", 0.36))
 	if kind == "consumable":
+		if item_def.has("fuel_amount"):
+			if not chunk_mgr.is_experimental() or rocket == null or not rocket.active:
+				_emit_feedback_to(pid, "Embarque ou aproxime-se do foguete para abastecer.")
+				return
+			var topo_f: WorldTopology = chunk_mgr.get_active_topology()
+			var near_ok: bool = pl.in_rocket or (rocket.body == chunk_mgr.active_body and ((topo_f.periodic_distance(pl.pos, rocket.pos) <= 128.0) if topo_f != null else (pl.pos.distance_to(rocket.pos) <= 128.0)))
+			if not near_ok:
+				_emit_feedback_to(pid, "Aproxime-se do foguete para abastecer.")
+				return
+			if debug_mode:
+				rocket.fuel = rocket.max_fuel
+				_emit_feedback_to(pid, "Combustível ilimitado (DEBUG)")
+				return
+			var added: float = rocket.refuel(float(item_def["fuel_amount"]))
+			if added <= 0.0:
+				_emit_feedback_to(pid, "Tanque cheio! Item não consumido.")
+				return
+			pl.inventory.consume_from_slot(pl.selected_slot, 1)
+			pl.trigger_attack_anim(use_dur, sid)
+			_emit_feedback_to(pid, "Foguete abastecido (+%d%%)" % int(roundf(added / rocket.max_fuel * 100.0)))
+			_sync_peer_inventory(pid)
+			return
 		if pl.potion_cooldown > 0.0:
 			_emit_feedback_to(pid, "Poção em recarga (%.1fs)" % pl.potion_cooldown)
 			return
@@ -811,9 +911,12 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 			if pl.hp >= pl.max_hp:
 				return
 			pl.inventory.consume_from_slot(pl.selected_slot, 1)
-			pl.hp = minf(pl.max_hp, pl.hp + float(item_def["heal"]))
+			var healed_amt: float = minf(pl.max_hp, pl.hp + float(item_def["heal"])) - pl.hp
+			pl.hp += healed_amt
 			pl.potion_cooldown = PlayerEntity.POTION_COOLDOWN
 			pl.trigger_attack_anim(use_dur, sid)
+			if healed_amt > 0.0:
+				combat_feedback.emit(pl.pos + Vector2(0.0, -24.0), healed_amt, true)
 			_emit_feedback_to(pid, "+%d HP" % int(item_def["heal"]))
 			_sync_peer_inventory(pid)
 		elif item_def.has("restore_energy"):
@@ -935,6 +1038,7 @@ func _server_apply_attack(pid: int, aim_world: Vector2) -> void:
 		return
 
 	var hits: Array[Dictionary] = enemy_mgr.player_melee_attack(pl, item_def, aim_world)
+	_drain_enemy_damage_feedback()
 	for h in hits:
 		if bool(h.get("stealth_strike", false)):
 			_emit_feedback_to(pid, "Golpe Furtivo! (%d)" % int(h["damage"]))
@@ -982,7 +1086,14 @@ func _server_apply_debug(pid: int, action: String, arg: String) -> void:
 		enemy_mgr.clear()
 		_broadcast_feedback("Debug: inimigos removidos")
 	elif action == "toggle_time":
-		if day_night != null:
+		if chunk_mgr.is_experimental() and chunk_mgr.orbital_state != null and day_night != null:
+			chunk_mgr.orbital_state.advance_half_orbit()
+			var tpl: PlayerEntity = players.get(pid, null) as PlayerEntity
+			var tx_ref: float = tpl.pos.x if tpl != null else 0.0
+			day_night.sync_from_orbital(chunk_mgr.orbital_state.get_local_solar_time(tx_ref, chunk_mgr.planet_topology))
+			chunk_mgr.update_ambient_sky(day_night.get_ambient_sky_light())
+			_broadcast_feedback("Debug: " + day_night.get_clock_string())
+		elif day_night != null:
 			day_night.time_of_day = (10.0 / 24.0) if day_night.is_night() else (22.0 / 24.0)
 			chunk_mgr.update_ambient_sky(day_night.get_ambient_sky_light())
 			_broadcast_feedback("Debug: " + day_night.get_clock_string())
@@ -1029,6 +1140,64 @@ func _server_apply_debug(pid: int, action: String, arg: String) -> void:
 		pl.inventory.add_item("sovereign_seal", 1, data_loader)
 		_sync_peer_inventory(pid)
 		_emit_feedback_to(pid, "Debug: Kit Marco 3 adicionado")
+	elif action == "toggle_rocket" and chunk_mgr.is_experimental():
+		var msg_r: String = rocket.summon_or_toggle(pl, chunk_mgr, debug_mode, data_loader)
+		if not msg_r.is_empty():
+			_emit_feedback_to(pid, msg_r)
+			_sync_peer_inventory(pid)
+	elif action == "tp_seam" and chunk_mgr.is_experimental():
+		pl.pos = Vector2(0.0, float((chunk_mgr.world_gen.get_surface_y(0) - 4) * 16))
+		pl.vel = Vector2.ZERO
+		pl.fall_peak_y = pl.pos.y
+		chunk_mgr.ensure_chunks_around(pl.pos, 2)
+		_emit_feedback_to(pid, "Debug: Teleportado para emenda X=0")
+	elif action == "tp_next_biome" and chunk_mgr.is_experimental() and chunk_mgr.active_body == "planet":
+		var cur_tx: int = floori(pl.pos.x / 16.0)
+		var cur_ctx: Dictionary = chunk_mgr.get_biome_context_at(cur_tx, chunk_mgr.world_gen.get_surface_y(cur_tx))
+		var cur_fam: String = str(cur_ctx.get("family", "forest"))
+		var target_wx: int = cur_tx + 128
+		for step_i in range(1, 160):
+			var cand_x: int = cur_tx + step_i * 24
+			var c_ctx: Dictionary = chunk_mgr.get_biome_context_at(cand_x, chunk_mgr.world_gen.get_surface_y(cand_x))
+			if str(c_ctx.get("family", cur_fam)) != cur_fam:
+				target_wx = cand_x + 12
+				break
+		var cwx: int = chunk_mgr.canonical_tile_x(target_wx)
+		var sy: int = chunk_mgr.world_gen.get_surface_y(cwx)
+		pl.pos = Vector2((float(cwx) + 0.5) * 16.0, float(sy - 4) * 16.0)
+		pl.vel = Vector2.ZERO
+		pl.fall_peak_y = pl.pos.y
+		chunk_mgr.ensure_chunks_around(pl.pos, 2)
+		_emit_feedback_to(pid, "Debug: Bioma -> %s" % chunk_mgr.world_gen.get_biome_name_at(cwx, sy))
+	elif action == "tp_layer" and chunk_mgr.is_experimental():
+		if arg == "moon":
+			chunk_mgr.switch_active_body("moon")
+			var mx: int = 128
+			var msy: int = chunk_mgr.world_gen.get_surface_y(mx)
+			pl.pos = Vector2((float(mx) + 0.5) * 16.0, float(msy - 4) * 16.0)
+			rocket.body = "moon"
+			rocket.pos = pl.pos + Vector2(28.0, 0.0)
+			rocket.boarded = false
+			rocket.active = true
+			_emit_feedback_to(pid, "Debug: Superfície da Lua (0.16g)")
+		else:
+			if chunk_mgr.active_body != "planet":
+				chunk_mgr.switch_active_body("planet")
+			var tx_l: int = chunk_mgr.canonical_tile_x(floori(pl.pos.x / 16.0))
+			var sy_l: int = chunk_mgr.world_gen.get_surface_y(tx_l)
+			var topo_l: WorldTopology = chunk_mgr.planet_topology
+			if arg == "sky":
+				pl.pos = Vector2(pl.pos.x, float(topo_l.sky_top_y + 44) * 16.0)
+				_emit_feedback_to(pid, "Debug: Céu (gravidade reduzida)")
+			elif arg == "hell":
+				pl.pos = Vector2(pl.pos.x, float(topo_l.bottom_y - 36) * 16.0)
+				_emit_feedback_to(pid, "Debug: Submundo (1.25g)")
+			else:
+				pl.pos = Vector2(pl.pos.x, float(sy_l - 4) * 16.0)
+				_emit_feedback_to(pid, "Debug: Superfície")
+		pl.vel = Vector2.ZERO
+		pl.fall_peak_y = pl.pos.y
+		chunk_mgr.ensure_chunks_around(pl.pos, 2)
 
 
 func _server_apply_equip(pid: int, inv_slot: int) -> void:

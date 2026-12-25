@@ -18,6 +18,15 @@ func step(dt: float) -> bool:
 	return false
 
 
+func sync_from_orbital(local_solar_time: float) -> bool:
+	time_of_day = fposmod(local_solar_time, 1.0)
+	var bucket: int = int(time_of_day * 48.0)
+	if bucket != _last_light_bucket:
+		_last_light_bucket = bucket
+		return true
+	return false
+
+
 func get_hour() -> float:
 	return time_of_day * 24.0
 

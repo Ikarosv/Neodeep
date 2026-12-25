@@ -5,7 +5,7 @@ extends Node2D
 
 const TILE_SIZE: int = 16
 const RENDER_MARGIN_PX: float = 192.0
-const DEFAULT_VIEW_HALF: Vector2 = Vector2(480.0, 290.0)
+const DEFAULT_VIEW_HALF: Vector2 = Vector2(640.0, 380.0)
 const BREAK_STAGE_NAMES: Array[String] = ["iniciando", "iniciando_medio", "meio", "quase_quebrando"]
 
 var data_loader: DataLoader
@@ -60,8 +60,11 @@ var _grass_tufts_tex: Texture2D
 var _equipped_tex: Texture2D
 var _atlas_coords_by_id: Dictionary = {} # block_id -> Vector2i
 var _rendered_chunks: Dictionary = {} # Vector2i -> bool
+var _rendered_chunk_versions: Dictionary = {} # disp_cc -> ch.render_version
 var _chunk_prop_cache: Dictionary = {} # Vector2i -> {trunks, branches, crowns, stations, tufts}
 var _chunk_light_cache: Dictionary = {} # Vector2i -> {version, tex, img}
+var _active_held_lights: Array[Dictionary] = []
+var _held_light_dirty_chunks: Dictionary = {}
 var _last_view_chunk_bounds: Rect2i = Rect2i(999999, 999999, 0, 0)
 
 var _chunk_mgr: ChunkManager
@@ -300,6 +303,37 @@ func _build_layers() -> void:
 				tileset.add_source(w_src, wsrc_id)
 				_wall_source_by_block_id[wid] = wsrc_id
 
+	# Unified organic 16-mask autotile atlases for all 13 experimental blocks (IDs 28..40)
+	# Derived from the luminance/granulation of approved grass/dirt/stone variation sprites!
+	var ref_grass_img: Image = _load_rgba_image("res://assets/tiles/grass_variations.png")
+	var ref_dirt_img: Image = _load_rgba_image("res://assets/tiles/dirt_variations.png")
+	var ref_stone_img: Image = _load_rgba_image("res://assets/tiles/stone_variations.png")
+	var exp_codes: Array[String] = [
+		"sand", "sandstone", "snow", "ice", "jungle_grass", "mud",
+		"cloud", "sky_stone", "volcanic_stone", "magma_block",
+		"lunar_regolith", "lunar_basalt", "lunar_ore", "core_barrier"
+	]
+	for i in range(exp_codes.size()):
+		var bcode_e: String = exp_codes[i]
+		var bid_e: int = data_loader.get_block_id(bcode_e)
+		if bid_e <= 0:
+			continue
+		var var_img: Image = _build_exp_block_variations(bcode_e, i, ref_grass_img, ref_dirt_img, ref_stone_img)
+		var var_tex: ImageTexture = ImageTexture.create_from_image(var_img)
+		var baked_e: ImageTexture = ArtLoader.build_organic_autotile_atlas(var_tex, false)
+		if baked_e == null:
+			continue
+		_autotile_atlases[bcode_e] = baked_e
+		var src_id_e: int = 10 + i
+		var at_src_e: TileSetAtlasSource = TileSetAtlasSource.new()
+		at_src_e.texture = baked_e
+		at_src_e.texture_region_size = Vector2i(TILE_SIZE, TILE_SIZE)
+		for v in range(4):
+			for m in range(16):
+				at_src_e.create_tile(Vector2i(m, v))
+		tileset.add_source(at_src_e, src_id_e)
+		_autotile_source_by_block_id[bid_e] = src_id_e
+
 	wall_layer = TileMapLayer.new()
 	wall_layer.name = "WallLayer"
 	wall_layer.tile_set = tileset
@@ -324,6 +358,103 @@ func _build_layers() -> void:
 	entity_overlay.crack_tex = _crack_tex
 	entity_overlay.crack_meta = _crack_meta
 	add_child(entity_overlay)
+
+
+static func _load_rgba_image(res_path: String) -> Image:
+	var tex: Texture2D = ArtLoader.load_texture(res_path)
+	if tex == null:
+		return null
+	var img: Image = tex.get_image()
+	if img == null:
+		return null
+	if img.is_compressed():
+		img.decompress()
+	if img.get_format() != Image.FORMAT_RGBA8:
+		img.convert(Image.FORMAT_RGBA8)
+	return img
+
+
+static func _build_exp_block_variations(
+	code: String,
+	seed_idx: int,
+	ref_grass: Image = null,
+	ref_dirt: Image = null,
+	ref_stone: Image = null
+) -> Image:
+	# Re-palettes the approved grass/dirt/stone variation textures so every biome shares
+	# the exact same granulation, organic clumping, and pixel-art language (no boxy borders).
+	var img: Image = Image.create(64, 16, false, Image.FORMAT_RGBA8)
+	var palettes: Dictionary = {
+		"sand": [Color("#C29E52"), Color("#E0C374"), Color("#F2DC9B")],
+		"sandstone": [Color("#926434"), Color("#BC894E"), Color("#D6AA6E")],
+		"snow": [Color("#BFD3E8"), Color("#E5F0FA"), Color("#FFFFFF")],
+		"ice": [Color("#4B92C4"), Color("#78BEEB"), Color("#C2EBFF")],
+		"jungle_grass": [Color("#1E592C"), Color("#2E853D"), Color("#56BD5A")],
+		"mud": [Color("#4B3328"), Color("#6A4B3C"), Color("#856352")],
+		"cloud": [Color("#B4C6DD"), Color("#DCE7F5"), Color("#F8FBFF")],
+		"sky_stone": [Color("#576D86"), Color("#7A92AD"), Color("#A2BBD4")],
+		"volcanic_stone": [Color("#21181D"), Color("#382B31"), Color("#55414A")],
+		"magma_block": [Color("#9E1F0C"), Color("#E84D14"), Color("#FFD34A")],
+		"lunar_regolith": [Color("#727884"), Color("#999FA9"), Color("#C4CBD4")],
+		"lunar_basalt": [Color("#383C47"), Color("#525864"), Color("#727987")],
+		"lunar_ore": [Color("#434955"), Color("#636A79"), Color("#A0E4FF")],
+		"core_barrier": [Color("#140B14"), Color("#2E1420"), Color("#FF4018")]
+	}
+	var pal: Array = palettes.get(code, [Color.DARK_GRAY, Color.GRAY, Color.LIGHT_GRAY])
+	var c_dark: Color = pal[0]
+	var c_mid: Color = pal[1]
+	var c_hi: Color = pal[2]
+	var use_dirt_ref: bool = code in ["sand", "snow", "mud", "cloud", "lunar_regolith"]
+	var ref_img: Image = ref_grass if code == "jungle_grass" else (ref_dirt if use_dirt_ref else ref_stone)
+	var ref_w: int = ref_img.get_width() if ref_img != null else 0
+	var ref_h: int = ref_img.get_height() if ref_img != null else 0
+
+	for v in range(4):
+		var ox: int = v * 16
+		for y in range(16):
+			for x in range(16):
+				var lum: float = 0.5
+				var ref_col: Color = Color(0.5, 0.5, 0.5, 1.0)
+				if ref_img != null and ref_w >= 16 and ref_h >= 16:
+					var sx: int = (ox + x) % ref_w
+					var sy: int = y % ref_h
+					ref_col = ref_img.get_pixel(sx, sy)
+					lum = ref_col.r * 0.299 + ref_col.g * 0.587 + ref_col.b * 0.114
+				else:
+					var h: int = ((x * 73856093) ^ (y * 19349663) ^ ((seed_idx + 1) * 83492791) ^ (v * 2654435761))
+					lum = float(((h >> 16) ^ h) & 255) / 255.0
+
+				var col: Color
+				if code == "jungle_grass":
+					# Keep exact organic grass blade silhouette of approved grass_variations.png
+					var is_green_px: bool = (ref_col.g > ref_col.r * 1.12) and (ref_col.g > ref_col.b * 1.12)
+					if is_green_px:
+						var gt: float = clampf((lum - 0.18) / 0.55, 0.0, 1.0)
+						col = c_dark.lerp(c_mid, gt * 1.4) if gt < 0.5 else c_mid.lerp(c_hi, (gt - 0.5) * 1.8)
+					else:
+						# Wet jungle mud under the grass cap
+						var mt: float = clampf((lum - 0.10) / 0.45, 0.0, 1.0)
+						col = Color("#4B3328").lerp(Color("#6A4B3C"), mt)
+				elif code == "magma_block":
+					if lum > 0.44:
+						col = c_hi
+					elif lum > 0.30:
+						col = c_mid
+					else:
+						col = c_dark
+				elif code == "lunar_ore":
+					var ore_h: int = ((x * 73856093) ^ (y * 19349663) ^ (v * 2654435761)) & 31
+					if ore_h <= 1 and y > 2 and y < 13 and x > 2 and x < 13:
+						col = c_hi
+					else:
+						var bt: float = clampf((lum - 0.15) / 0.55, 0.0, 1.0)
+						col = c_dark.lerp(c_mid, bt)
+				else:
+					var t: float = clampf((lum - 0.16) / 0.58, 0.0, 1.0)
+					col = c_dark.lerp(c_mid, t * 2.0) if t < 0.5 else c_mid.lerp(c_hi, (t - 0.5) * 2.0)
+				col.a = 1.0
+				img.set_pixel(ox + x, y, col)
+	return img
 
 
 static func _build_procedural_grass_tufts() -> ImageTexture:
@@ -420,6 +551,7 @@ static func _build_procedural_crack_atlas() -> Texture2D:
 
 func clear_world() -> void:
 	_rendered_chunks.clear()
+	_rendered_chunk_versions.clear()
 	_chunk_prop_cache.clear()
 	_chunk_light_cache.clear()
 	_last_view_chunk_bounds = Rect2i(999999, 999999, 0, 0)
@@ -459,7 +591,9 @@ func sync_world(
 	floating_texts: Array = [],
 	cosmetics_info: Dictionary = {},
 	death_effects: Array = [],
-	view_rect: Rect2 = Rect2()
+	view_rect: Rect2 = Rect2(),
+	rocket_state: Dictionary = {},
+	cursor_smart: bool = false
 ) -> void:
 	_chunk_mgr = chunk_mgr
 	_players = players
@@ -485,23 +619,30 @@ func sync_world(
 
 	var props_dirty: bool = false
 	var light_dirty: bool = false
+	var painted_canon: Array[Chunk] = []
 	if chunk_mgr != null:
 		for cy in range(min_cy, max_cy + 1):
 			for cx in range(min_cx, max_cx + 1):
-				var cc: Vector2i = Vector2i(cx, cy)
-				if not chunk_mgr.chunks.has(cc):
+				var disp_cc: Vector2i = Vector2i(cx, cy)
+				var canon_cc: Vector2i = chunk_mgr.canonical_chunk(disp_cc)
+				if not chunk_mgr.chunks.has(canon_cc):
 					continue
-				var ch: Chunk = chunk_mgr.chunks[cc] as Chunk
+				var ch: Chunk = chunk_mgr.chunks[canon_cc] as Chunk
 				var repainted: bool = false
-				if not _rendered_chunks.has(cc) or ch.dirty_render:
-					_paint_chunk(ch)
-					_rebuild_chunk_props(ch)
-					ch.dirty_render = false
-					_rendered_chunks[cc] = true
+				var prev_ver: int = int(_rendered_chunk_versions.get(disp_cc, -1))
+				if (not _rendered_chunks.has(disp_cc)) or prev_ver != ch.render_version:
+					_paint_chunk_at(ch, disp_cc)
+					_rebuild_chunk_props_at(ch, disp_cc)
+					_rendered_chunks[disp_cc] = true
+					_rendered_chunk_versions[disp_cc] = ch.render_version
+					if ch.dirty_render:
+						painted_canon.append(ch)
 					props_dirty = true
 					repainted = true
-				if _sync_chunk_light_cache(ch, repainted):
+				if _sync_chunk_light_cache_at(ch, disp_cc, repainted, chunk_mgr):
 					light_dirty = true
+		for ch_done in painted_canon:
+			ch_done.dirty_render = false
 
 	if tree_overlay is _TreeOverlayNode:
 		var to: _TreeOverlayNode = tree_overlay as _TreeOverlayNode
@@ -517,6 +658,12 @@ func sync_world(
 		to.prop_cache = _chunk_prop_cache
 		if props_dirty or bounds_changed:
 			to.queue_redraw()
+
+	_active_held_lights.clear()
+	for p_val in players.values():
+		var hl_spec: Dictionary = get_held_light_spec(p_val as PlayerEntity, data_loader)
+		if not hl_spec.is_empty():
+			_active_held_lights.append(hl_spec)
 
 	if light_overlay is _LightOverlayNode:
 		var lo: _LightOverlayNode = light_overlay as _LightOverlayNode
@@ -569,12 +716,15 @@ func sync_world(
 		eo.item_icons = _item_icons
 		eo.equipped_tex = _equipped_tex
 		eo.cursor_tile = cursor_tile
+		eo.held_lights = _active_held_lights
 		eo.cursor_valid = cursor_valid
 		eo.cursor_can_mine = cursor_can_mine
 		eo.mine_info = mine_info
 		eo.particles = particles
 		eo.floating_texts = floating_texts
 		eo.cosmetics_info = cosmetics_info
+		eo.rocket_state = rocket_state
+		eo.cursor_smart = cursor_smart
 		eo.cull_rect = cull_rect
 		eo.queue_redraw()
 
@@ -596,6 +746,7 @@ func _evict_distant_rendered_chunks(keep_min_cx: int, keep_max_cx: int, keep_min
 					wall_layer.erase_cell(pt)
 					block_layer.erase_cell(pt)
 		_rendered_chunks.erase(cc)
+		_rendered_chunk_versions.erase(cc)
 		_chunk_prop_cache.erase(cc)
 		_chunk_light_cache.erase(cc)
 
@@ -603,22 +754,24 @@ func _evict_distant_rendered_chunks(keep_min_cx: int, keep_max_cx: int, keep_min
 func _get_loaded_block_safe(wx: int, wy: int) -> int:
 	if _chunk_mgr == null:
 		return -1
-	var cc: Vector2i = ChunkManager.world_to_chunk(wx, wy)
+	var cwx: int = _chunk_mgr.canonical_tile_x(wx)
+	var cc: Vector2i = ChunkManager.world_to_chunk(cwx, wy)
 	if not _chunk_mgr.chunks.has(cc):
 		return -1
 	var ch: Chunk = _chunk_mgr.chunks[cc] as Chunk
-	var lc: Vector2i = ChunkManager.world_to_local(wx, wy)
+	var lc: Vector2i = ChunkManager.world_to_local(cwx, wy)
 	return ch.get_block(lc.x, lc.y)
 
 
 func _get_loaded_wall_safe(wx: int, wy: int) -> int:
 	if _chunk_mgr == null:
 		return -1
-	var cc: Vector2i = ChunkManager.world_to_chunk(wx, wy)
+	var cwx: int = _chunk_mgr.canonical_tile_x(wx)
+	var cc: Vector2i = ChunkManager.world_to_chunk(cwx, wy)
 	if not _chunk_mgr.chunks.has(cc):
 		return -1
 	var ch: Chunk = _chunk_mgr.chunks[cc] as Chunk
-	var lc: Vector2i = ChunkManager.world_to_local(wx, wy)
+	var lc: Vector2i = ChunkManager.world_to_local(cwx, wy)
 	return ch.get_wall(lc.x, lc.y)
 
 
@@ -630,8 +783,12 @@ func _is_neighbor_solid_safe(wx: int, wy: int) -> bool:
 
 
 func _paint_chunk(chunk: Chunk) -> void:
-	var base_wx: int = chunk.coords.x * Chunk.SIZE
-	var base_wy: int = chunk.coords.y * Chunk.SIZE
+	_paint_chunk_at(chunk, chunk.coords)
+
+
+func _paint_chunk_at(chunk: Chunk, disp_cc: Vector2i) -> void:
+	var base_wx: int = disp_cc.x * Chunk.SIZE
+	var base_wy: int = disp_cc.y * Chunk.SIZE
 	var seed_val: int = _chunk_mgr.world_gen.seed_value if (_chunk_mgr != null and _chunk_mgr.world_gen != null) else 0
 	var use_modular_trees: bool = (_tree_trunks_tex != null and _tree_crowns_tex != null)
 	for ly in range(Chunk.SIZE):
@@ -665,10 +822,40 @@ func _paint_chunk(chunk: Chunk) -> void:
 				block_layer.erase_cell(pos_t)
 			elif _stations_tex != null and _station_src_by_block_id.has(bid):
 				block_layer.erase_cell(pos_t)
+			elif bid >= 28 and bid <= 40 and _atlas_coords_by_id.has(bid):
+				block_layer.set_cell(pos_t, 10, _atlas_coords_by_id[bid])
 			elif bid > 0 and _atlas_coords_by_id.has(bid):
 				block_layer.set_cell(pos_t, 0, _atlas_coords_by_id[bid])
 			else:
 				block_layer.erase_cell(pos_t)
+
+
+func _rebuild_chunk_props_at(chunk: Chunk, disp_cc: Vector2i) -> void:
+	_rebuild_chunk_props(chunk)
+	if disp_cc != chunk.coords and _chunk_prop_cache.has(chunk.coords):
+		var src_entry: Dictionary = _chunk_prop_cache[chunk.coords]
+		var dx_px: float = float((disp_cc.x - chunk.coords.x) * Chunk.SIZE * TILE_SIZE)
+		var copied: Dictionary = {"trunks": [], "branches": [], "crowns": [], "stations": [], "tufts": []}
+		for k in ["trunks", "crowns", "stations", "tufts"]:
+			for item in src_entry.get(k, []):
+				var r: Rect2 = item["dst"] as Rect2
+				var c_it: Dictionary = item.duplicate()
+				c_it["dst"] = Rect2(r.position.x + dx_px, r.position.y, r.size.x, r.size.y)
+				(copied[k] as Array).append(c_it)
+		for bd in src_entry.get("branches", []):
+			var bp: Vector2 = bd["pos"] as Vector2
+			var c_bd: Dictionary = bd.duplicate()
+			c_bd["pos"] = Vector2(bp.x + dx_px, bp.y)
+			(copied["branches"] as Array).append(c_bd)
+		_chunk_prop_cache[disp_cc] = copied
+
+
+func _sync_chunk_light_cache_at(chunk: Chunk, disp_cc: Vector2i, force: bool = false, chunk_mgr: ChunkManager = null) -> bool:
+	var changed: bool = _sync_chunk_light_cache(chunk, force, chunk_mgr)
+	if disp_cc != chunk.coords and _chunk_light_cache.has(chunk.coords):
+		_chunk_light_cache[disp_cc] = _chunk_light_cache[chunk.coords]
+		return true
+	return changed
 
 
 func _rebuild_chunk_props(chunk: Chunk) -> void:
@@ -767,7 +954,14 @@ func _rebuild_chunk_props(chunk: Chunk) -> void:
 					)
 				)
 				if has_leaves:
-					var cv: int = WorldGenerator.get_tree_crown_variant(wx, seed_val)
+					# Measure actual trunk height so mature trees ALWAYS get lush/messy crowns (never sapling)
+					var trunk_h: int = 1
+					for d_ty in range(1, 10):
+						if _get_loaded_block_safe(wx, wy + d_ty) == _wood_block_id:
+							trunk_h += 1
+						else:
+							break
+					var cv: int = 3 if trunk_h <= 2 else (WorldGenerator.get_tree_crown_variant(wx, seed_val) & 1)
 					var c_src: Rect2 = Rect2(float(cv * 64), 0.0, 64.0, 64.0)
 					var v_ax: float = c_ax
 					var v_ay: float = c_ay
@@ -791,32 +985,110 @@ func _rebuild_chunk_props(chunk: Chunk) -> void:
 	}
 
 
-func _sync_chunk_light_cache(chunk: Chunk, force_rebake: bool = false) -> bool:
+static func get_held_light_spec(pl: PlayerEntity, data_loader: DataLoader) -> Dictionary:
+	if pl == null or data_loader == null or pl.in_rocket:
+		return {}
+	var item_id: String = pl.get_selected_item_id()
+	if item_id.is_empty():
+		return {}
+	var idef: Dictionary = data_loader.get_item(item_id)
+	var lc: Variant = idef.get("light_color", null)
+	var lrad: float = float(idef.get("light_radius", 0.0))
+	if typeof(lc) != TYPE_ARRAY or (lc as Array).size() != 3:
+		var pb: Variant = idef.get("place_block", null)
+		if pb != null and not str(pb).is_empty():
+			var bid: int = data_loader.get_block_id(str(pb))
+			if bid > 0:
+				var bdef: Dictionary = data_loader.get_block(bid)
+				lc = bdef.get("light_color", null)
+				lrad = float(bdef.get("light_radius", 7.0))
+	if typeof(lc) == TYPE_ARRAY and (lc as Array).size() == 3:
+		var hand_off: Vector2 = Vector2(float(pl.facing) * 8.0, -6.0)
+		return {
+			"pos": pl.pos + hand_off,
+			"color": Color(float(lc[0]), float(lc[1]), float(lc[2]), 1.0),
+			"radius_tiles": maxf(4.5, lrad if lrad > 0.5 else 7.0)
+		}
+	return {}
+
+
+func _sync_chunk_light_cache(chunk: Chunk, force_rebake: bool = false, chunk_mgr: ChunkManager = null) -> bool:
 	var cc: Vector2i = chunk.coords
-	if not force_rebake and _chunk_light_cache.has(cc):
+	var has_held_here: bool = false
+	for hl in _active_held_lights:
+		var hp: Vector2 = hl["pos"] as Vector2
+		var hr_px: float = float(hl["radius_tiles"]) * 16.0
+		var cr: Rect2 = Rect2(float(cc.x * Chunk.SIZE * 16), float(cc.y * Chunk.SIZE * 16), float(Chunk.SIZE * 16), float(Chunk.SIZE * 16))
+		if cr.grow(hr_px + 16.0).has_point(hp):
+			has_held_here = true
+			break
+	var was_held_here: bool = _held_light_dirty_chunks.has(cc)
+	if not force_rebake and not has_held_here and not was_held_here and _chunk_light_cache.has(cc):
 		if int((_chunk_light_cache[cc] as Dictionary)["version"]) == chunk.light_version:
 			return false
 
 	var img: Image
 	var tex: ImageTexture
-	if _chunk_light_cache.has(cc):
+	var tex_sz: int = Chunk.SIZE + 2 # 34x34 with 1-px neighbor border for seamless linear filtering
+	if _chunk_light_cache.has(cc) and ((_chunk_light_cache[cc] as Dictionary)["img"] as Image).get_width() == tex_sz:
 		var prev: Dictionary = _chunk_light_cache[cc]
 		img = prev["img"] as Image
 		tex = prev["tex"] as ImageTexture
 	else:
-		img = Image.create(Chunk.SIZE, Chunk.SIZE, false, Image.FORMAT_RGBA8)
+		img = Image.create(tex_sz, tex_sz, false, Image.FORMAT_RGBA8)
 		tex = null
 
-	for ly in range(Chunk.SIZE):
-		for lx in range(Chunk.SIZE):
-			var bid: int = chunk.get_block(lx, ly)
-			var wid: int = chunk.get_wall(lx, ly)
+	var base_wx: int = cc.x * Chunk.SIZE
+	var base_wy: int = cc.y * Chunk.SIZE
+	var ch_up: Chunk = _get_nb_chunk(chunk_mgr, cc + Vector2i(0, -1))
+	var ch_dn: Chunk = _get_nb_chunk(chunk_mgr, cc + Vector2i(0, 1))
+	var ch_lt: Chunk = _get_nb_chunk(chunk_mgr, cc + Vector2i(-1, 0))
+	var ch_rt: Chunk = _get_nb_chunk(chunk_mgr, cc + Vector2i(1, 0))
+
+	for py in range(tex_sz):
+		var ly: int = py - 1
+		for px in range(tex_sz):
+			var lx: int = px - 1
+			var src_ch: Chunk = chunk
+			var slx: int = clampi(lx, 0, Chunk.SIZE - 1)
+			var sly: int = clampi(ly, 0, Chunk.SIZE - 1)
+			if ly < 0 and ch_up != null:
+				src_ch = ch_up
+				sly = Chunk.SIZE - 1
+			elif ly >= Chunk.SIZE and ch_dn != null:
+				src_ch = ch_dn
+				sly = 0
+			elif lx < 0 and ch_lt != null:
+				src_ch = ch_lt
+				slx = Chunk.SIZE - 1
+			elif lx >= Chunk.SIZE and ch_rt != null:
+				src_ch = ch_rt
+				slx = 0
+
+			var bid: int = src_ch.get_block(slx, sly)
+			var wid: int = src_ch.get_wall(slx, sly)
 			var is_solid: bool = (data_loader != null and data_loader.is_block_solid(bid))
-			var col: Color = chunk.get_light_color(lx, ly)
-			if not is_solid and wid == 0 and col.r > 0.9:
-				img.set_pixel(lx, ly, Color.WHITE)
-			else:
-				img.set_pixel(lx, ly, col)
+			var col: Color = src_ch.get_light_color(slx, sly)
+			if not is_solid and wid == 0 and src_ch.sky_light[Chunk.idx(slx, sly)] == 255:
+				col = Color.WHITE
+			if has_held_here:
+				var twp: Vector2 = Vector2((float(base_wx + lx) + 0.5) * 16.0, (float(base_wy + ly) + 0.5) * 16.0)
+				for hl in _active_held_lights:
+					var hp: Vector2 = hl["pos"] as Vector2
+					var hr_px: float = float(hl["radius_tiles"]) * 16.0
+					var d: float = twp.distance_to(hp)
+					if d < hr_px:
+						var fall: float = pow(1.0 - d / hr_px, 1.35)
+						var hcol: Color = hl["color"] as Color
+						col.r = maxf(col.r, hcol.r * fall)
+						col.g = maxf(col.g, hcol.g * fall)
+						col.b = maxf(col.b, hcol.b * fall)
+			img.set_pixel(px, py, col)
+
+	if has_held_here:
+		_held_light_dirty_chunks[cc] = true
+	elif was_held_here:
+		_held_light_dirty_chunks.erase(cc)
 
 	if tex == null:
 		tex = ImageTexture.create_from_image(img)
@@ -829,6 +1101,15 @@ func _sync_chunk_light_cache(chunk: Chunk, force_rebake: bool = false) -> bool:
 		"tex": tex
 	}
 	return true
+
+
+func _get_nb_chunk(chunk_mgr: ChunkManager, raw_cc: Vector2i) -> Chunk:
+	if chunk_mgr == null:
+		return null
+	var canon: Vector2i = chunk_mgr.canonical_chunk(raw_cc)
+	if chunk_mgr.chunks.has(canon):
+		return chunk_mgr.chunks[canon] as Chunk
+	return null
 
 
 class _TreeOverlayNode extends Node2D:
@@ -885,7 +1166,7 @@ class _LightOverlayNode extends Node2D:
 	var light_cache: Dictionary = {}
 
 	func _init() -> void:
-		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR # Smooth light interpolation without blurring pixel-art sprites!
 		var mat: CanvasItemMaterial = CanvasItemMaterial.new()
 		mat.blend_mode = CanvasItemMaterial.BLEND_MODE_MUL
 		material = mat
@@ -902,7 +1183,11 @@ class _LightOverlayNode extends Node2D:
 				var entry: Dictionary = light_cache[cc]
 				var tex: Texture2D = entry["tex"] as Texture2D
 				if tex != null:
-					draw_texture_rect(tex, Rect2(float(cx) * chunk_px, float(cy) * chunk_px, chunk_px, chunk_px), false)
+					var dst: Rect2 = Rect2(float(cx) * chunk_px, float(cy) * chunk_px, chunk_px, chunk_px)
+					if tex.get_width() >= Chunk.SIZE + 2:
+						draw_texture_rect_region(tex, dst, Rect2(1.0, 1.0, float(Chunk.SIZE), float(Chunk.SIZE)))
+					else:
+						draw_texture_rect(tex, dst, false)
 
 
 class _EntityOverlayNode extends Node2D:
@@ -945,41 +1230,104 @@ class _EntityOverlayNode extends Node2D:
 	var cursor_tile: Vector2i = Vector2i.ZERO
 	var cursor_valid: bool = false
 	var cursor_can_mine: bool = true
+	var cursor_smart: bool = false
 	var mine_info: Dictionary = {}
 	var particles: Array = []
 	var floating_texts: Array = []
 	var cosmetics_info: Dictionary = {}
+	var rocket_state: Dictionary = {}
 	var cull_rect: Rect2 = Rect2()
 	var chunk_mgr: ChunkManager
+	var held_lights: Array[Dictionary] = []
 	var _cursor_style: StyleBoxFlat
 
 	func _sample_light_at(world_pos: Vector2, min_brightness: float = 0.20) -> Color:
 		if chunk_mgr == null:
 			return Color.WHITE
-		var wx: int = floori(world_pos.x / 16.0)
+		var wx: int = chunk_mgr.canonical_tile_x(floori(world_pos.x / 16.0))
 		var wy: int = floori(world_pos.y / 16.0)
-		var cc: Vector2i = ChunkManager.world_to_chunk(wx, wy)
+		var cc: Vector2i = chunk_mgr.canonical_chunk(ChunkManager.world_to_chunk(wx, wy))
 		if not chunk_mgr.chunks.has(cc):
 			return Color.WHITE
 		var ch: Chunk = chunk_mgr.chunks[cc] as Chunk
 		var lc: Vector2i = ChunkManager.world_to_local(wx, wy)
 		var c: Color = ch.get_light_color(lc.x, lc.y)
-		return Color(maxf(min_brightness, c.r), maxf(min_brightness, c.g), maxf(min_brightness, c.b), 1.0)
+		var rr: float = c.r
+		var gg: float = c.g
+		var bb: float = c.b
+		for hl in held_lights:
+			var hp: Vector2 = hl["pos"] as Vector2
+			var hr_px: float = float(hl["radius_tiles"]) * 16.0
+			var d: float = world_pos.distance_to(hp)
+			if d < hr_px:
+				var fall: float = pow(1.0 - d / hr_px, 1.35)
+				var hcol: Color = hl["color"] as Color
+				rr = maxf(rr, hcol.r * fall)
+				gg = maxf(gg, hcol.g * fall)
+				bb = maxf(bb, hcol.b * fall)
+		return Color(maxf(min_brightness, rr), maxf(min_brightness, gg), maxf(min_brightness, bb), 1.0)
 
 	func _in_view(world_pos: Vector2, pad: float = 64.0) -> bool:
 		if cull_rect.size.x <= 0.0 or cull_rect.size.y <= 0.0:
 			return true
 		return cull_rect.grow(pad).has_point(world_pos)
 
+	func _draw_rocket() -> void:
+		if not bool(rocket_state.get("active", false)):
+			return
+		var rp: Vector2 = rocket_state.get("pos", Vector2.ZERO) as Vector2
+		if chunk_mgr != null and str(rocket_state.get("body", chunk_mgr.active_body)) != chunk_mgr.active_body:
+			return
+		var ang: float = float(rocket_state.get("angle", 0.0))
+		var thrusting: bool = bool(rocket_state.get("thrusting", false))
+		var hurt_t: float = float(rocket_state.get("hull_hurt_timer", 0.0))
+		# Dynamic world lighting (reuses chunk light cache; emissive only on thruster & cockpit LED)
+		var rk_lit: Color = _sample_light_at(rp, 0.14)
+		if hurt_t > 0.0:
+			rk_lit = Color(1.0, 0.42, 0.42, 1.0)
+		var outline: Color = Color(0.0, 0.0, 0.0, 1.0) # Mandatory 1px #000000 outline
+		draw_set_transform(rp.round(), ang, Vector2.ONE)
+		# Thruster flame (emissive when active)
+		if thrusting:
+			draw_rect(Rect2(-5.0, 18.0, 10.0, 8.0), Color("#FF7A18"))
+			draw_rect(Rect2(-3.0, 18.0, 6.0, 12.0), Color("#FFE26A"))
+		# Fins (lit by ambient + nearby torches/magma/crystals)
+		draw_rect(Rect2(-14.0, 6.0, 7.0, 14.0), outline)
+		draw_rect(Rect2(-13.0, 7.0, 5.0, 12.0), Color("#D84A3A") * rk_lit)
+		draw_rect(Rect2(7.0, 6.0, 7.0, 14.0), outline)
+		draw_rect(Rect2(8.0, 7.0, 5.0, 12.0), Color("#D84A3A") * rk_lit)
+		# Body hull
+		draw_rect(Rect2(-9.0, -18.0, 18.0, 36.0), outline)
+		draw_rect(Rect2(-8.0, -17.0, 16.0, 34.0), Color("#DCE6F2") * rk_lit)
+		draw_rect(Rect2(-8.0, -17.0, 4.0, 34.0), Color("#A6B8CE") * rk_lit)
+		# Nose cone
+		draw_rect(Rect2(-7.0, -24.0, 14.0, 7.0), outline)
+		draw_rect(Rect2(-6.0, -23.0, 12.0, 6.0), Color("#00E5FF") * rk_lit)
+		draw_rect(Rect2(-4.0, -29.0, 8.0, 6.0), outline)
+		draw_rect(Rect2(-3.0, -28.0, 6.0, 5.0), Color("#00E5FF") * rk_lit)
+		# Viewport window (lit glass when empty, subtle cockpit glow when boarded)
+		draw_rect(Rect2(-5.0, -8.0, 10.0, 10.0), outline)
+		draw_rect(Rect2(-4.0, -7.0, 8.0, 8.0), Color("#1C3B5E") * rk_lit)
+		if bool(rocket_state.get("boarded", false)):
+			draw_rect(Rect2(-2.0, -5.0, 4.0, 4.0), Color("#E8F2FC"))
+			draw_rect(Rect2(-1.0, -4.0, 3.0, 2.0), Color("#00E5FF"))
+		else:
+			draw_rect(Rect2(-3.0, -6.0, 3.0, 3.0), Color("#8CEFFF") * rk_lit)
+		# Nozzle
+		draw_rect(Rect2(-6.0, 17.0, 12.0, 4.0), outline)
+		draw_rect(Rect2(-5.0, 17.0, 10.0, 3.0), Color("#586170") * rk_lit)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
 	func _draw() -> void:
-		if cursor_valid:
+		_draw_rocket()
+		if cursor_valid and cursor_smart:
 			var rect: Rect2 = Rect2(float(cursor_tile.x * 16), float(cursor_tile.y * 16), 16.0, 16.0)
 			if _cursor_style == null:
 				_cursor_style = StyleBoxFlat.new()
 				_cursor_style.set_corner_radius_all(2)
 				_cursor_style.set_border_width_all(1)
-			_cursor_style.bg_color = Color(0.0, 0.9, 1.0, 0.14) if cursor_can_mine else Color(1.0, 0.42, 0.25, 0.18)
-			_cursor_style.border_color = Color(0.0, 0.9, 1.0, 0.85) if cursor_can_mine else Color(1.0, 0.42, 0.25, 0.90)
+			_cursor_style.bg_color = (Color(1.0, 0.67, 0.0, 0.16) if cursor_smart else Color(0.0, 0.9, 1.0, 0.14)) if cursor_can_mine else Color(1.0, 0.42, 0.25, 0.18)
+			_cursor_style.border_color = (Color(1.0, 0.67, 0.0, 0.95) if cursor_smart else Color(0.0, 0.9, 1.0, 0.85)) if cursor_can_mine else Color(1.0, 0.42, 0.25, 0.90)
 			_cursor_style.draw(get_canvas_item(), rect)
 
 		var damaged_list: Array = mine_info.get("blocks", [])
@@ -1004,7 +1352,6 @@ class _EntityOverlayNode extends Node2D:
 				draw_texture_rect_region(crack_tex, mr, src_crack, Color.WHITE)
 			else:
 				draw_rect(mr, Color(0.08, 0.06, 0.12, 0.25 + 0.18 * float(stage + 1)), true)
-			draw_rect(Rect2(mr.position.x + 1.0, mr.position.y + 13.0, 14.0 * clampf(mratio, 0.0, 1.0), 2.0), Color(0.0, 0.92, 1.0))
 
 		# Class Zones (Sanctuary, Acid Pool, Bard Wave)
 		for z_val in zones:
@@ -1063,6 +1410,8 @@ class _EntityOverlayNode extends Node2D:
 		# Players
 		for p_val in players.values():
 			var pl: PlayerEntity = p_val as PlayerEntity
+			if bool(rocket_state.get("boarded", false)) and pl.peer_id == int(cosmetics_info.get("local_pid", -1)):
+				continue
 			if not _in_view(pl.pos, 64.0):
 				continue
 			var pl_lit: Color = _sample_light_at(pl.pos)
@@ -1104,8 +1453,9 @@ class _EntityOverlayNode extends Node2D:
 				var src_rect: Rect2 = Rect2(float(frame * 16), 0.0, 16.0, 24.0)
 
 				if player_tex != null:
-					var pl_pos_fb: Vector2 = Vector2(roundf(pl.pos.x), roundf(pl.pos.y))
-					draw_set_transform(Vector2(pl_pos_fb.x, pl_pos_fb.y + PlayerEntity.HALF_H), 0.0, Vector2(float(pl.facing), 1.0))
+					var pl_pos_fb: Vector2 = Vector2(roundf(pl.pos.x), roundf(pl.pos.y + pl.step_visual_offset_y))
+					var fb_scale: float = 1.15
+					draw_set_transform(Vector2(pl_pos_fb.x, pl_pos_fb.y + PlayerEntity.HALF_H), 0.0, Vector2(float(pl.facing) * fb_scale, fb_scale))
 					draw_texture_rect_region(player_tex, Rect2(-16.0, -48.0, 32.0, 48.0), src_rect, tint)
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 				else:
@@ -1142,7 +1492,11 @@ class _EntityOverlayNode extends Node2D:
 					continue
 				var a: float = clampf(1.0 - float(ft["age"]) / maxf(0.05, float(ft["max_age"])), 0.0, 1.0)
 				var tcol: Color = ft["color"]
-				draw_string(fnt, Vector2(ftx - 20.0, fty), str(ft["text"]), HORIZONTAL_ALIGNMENT_CENTER, 40, 11, Color(tcol.r, tcol.g, tcol.b, a))
+				var txt: String = str(ft["text"])
+				var pos_t: Vector2 = Vector2(ftx - 28.0, fty)
+				draw_string_outline(fnt, pos_t, txt, HORIZONTAL_ALIGNMENT_CENTER, 56, 13, 3, Color(0.02, 0.03, 0.07, a * 0.92))
+				draw_string(fnt, pos_t + Vector2(0.8, 0.0), txt, HORIZONTAL_ALIGNMENT_CENTER, 56, 13, Color(tcol.r, tcol.g, tcol.b, a))
+				draw_string(fnt, pos_t, txt, HORIZONTAL_ALIGNMENT_CENTER, 56, 13, Color(tcol.r, tcol.g, tcol.b, a))
 
 
 	func _draw_enemy(e: EnemyEntity) -> void:
@@ -1535,7 +1889,8 @@ class _EntityOverlayNode extends Node2D:
 
 
 	func _draw_viajante(pl: PlayerEntity, tint: Color) -> void:
-		var pl_pos: Vector2 = Vector2(roundf(pl.pos.x), roundf(pl.pos.y))
+		const PLAYER_VISUAL_SCALE: float = 1.15 # Slightly larger character -> smaller relative block ratio without breaking 16x16 grid
+		var pl_pos: Vector2 = Vector2(roundf(pl.pos.x), roundf(pl.pos.y + pl.step_visual_offset_y))
 		var held_id: String = pl.get_selected_item_id()
 		var active_item_id: String = held_id if not held_id.is_empty() else (pl.last_used_item_id if pl.attack_anim_timer > 0.0 else "")
 		var active_item_def: Dictionary = data_loader.get_item(active_item_id) if (data_loader != null and not active_item_id.is_empty()) else {}
@@ -1616,12 +1971,12 @@ class _EntityOverlayNode extends Node2D:
 		if pl.dodge_timer > 0.0:
 			for step_idx in [2, 1]:
 				var trail_x: float = roundf(pl_pos.x - float(pl.dodge_dir) * float(step_idx) * 10.0)
-				draw_set_transform(Vector2(trail_x, pl_pos.y + PlayerEntity.HALF_H), 0.14 * float(pl.facing), Vector2(float(pl.facing), 1.0))
+				draw_set_transform(Vector2(trail_x, pl_pos.y + PlayerEntity.HALF_H), 0.14 * float(pl.facing), Vector2(float(pl.facing) * PLAYER_VISUAL_SCALE, PLAYER_VISUAL_SCALE))
 				draw_texture_rect_region(active_tex, Rect2(-ax, -ay, draw_w, draw_h), src_rect, Color(0.0, 0.90, 1.0, 0.28 / float(step_idx)))
-			draw_set_transform(Vector2(pl_pos.x, pl_pos.y + PlayerEntity.HALF_H), 0.16 * float(pl.facing), Vector2(float(pl.facing), 1.0))
+			draw_set_transform(Vector2(pl_pos.x, pl_pos.y + PlayerEntity.HALF_H), 0.16 * float(pl.facing), Vector2(float(pl.facing) * PLAYER_VISUAL_SCALE, PLAYER_VISUAL_SCALE))
 			draw_texture_rect_region(active_tex, Rect2(-ax, -ay, draw_w, draw_h), src_rect, Color(0.60, 0.98, 1.0, 0.95))
 		else:
-			draw_set_transform(Vector2(pl_pos.x, pl_pos.y + PlayerEntity.HALF_H), 0.0, Vector2(float(pl.facing), 1.0))
+			draw_set_transform(Vector2(pl_pos.x, pl_pos.y + PlayerEntity.HALF_H), 0.0, Vector2(float(pl.facing) * PLAYER_VISUAL_SCALE, PLAYER_VISUAL_SCALE))
 			draw_texture_rect_region(active_tex, Rect2(-ax, -ay, draw_w, draw_h), src_rect, tint)
 
 		# Armor overlay layers (layered equipment)

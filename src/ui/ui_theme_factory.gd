@@ -46,19 +46,20 @@ static func make_style(
 
 static func make_card_style(
 	accent: Color,
-	alpha: float = 0.86,
-	radius: int = 10,
+	alpha: float = 0.90,
+	radius: int = 3,
 	pad: int = 10
 ) -> StyleBoxFlat:
 	var sb: StyleBoxFlat = make_style(
-		Color(0.035, 0.047, 0.086, alpha),
+		Color(0.031, 0.047, 0.090, alpha),
 		accent,
 		radius,
-		1,
+		2,
 		pad,
-		8
+		4
 	)
 	sb.border_width_top = 2
+	sb.border_color = accent
 	return sb
 
 
@@ -66,18 +67,16 @@ static func make_slot_style(
 	bg: Color,
 	border: Color,
 	bw: int = 1,
-	radius: int = 6,
-	pad: int = 6
+	radius: int = 2,
+	pad: int = 5
 ) -> StyleBoxFlat:
 	return make_style(bg, border, radius, bw, pad, 0)
 
 
 static func make_primary_button_styles() -> Dictionary:
-	var sb_norm: StyleBoxFlat = make_style(Color(0.06, 0.24, 0.34, 0.96), Color(0.0, 0.88, 1.0, 0.92), 7, 1, 9, 4)
-	sb_norm.border_width_top = 2
-	var sb_hover: StyleBoxFlat = make_style(Color(0.09, 0.34, 0.46, 1.0), Color(0.45, 0.96, 1.0, 1.0), 7, 1, 9, 6)
-	sb_hover.border_width_top = 2
-	var sb_press: StyleBoxFlat = make_style(Color(0.04, 0.16, 0.24, 1.0), Color(1.0, 0.72, 0.18, 0.98), 7, 2, 9, 2)
+	var sb_norm: StyleBoxFlat = make_style(Color(0.055, 0.21, 0.31, 0.96), Color(0.0, 0.88, 1.0, 0.92), 3, 2, 8, 2)
+	var sb_hover: StyleBoxFlat = make_style(Color(0.085, 0.30, 0.42, 1.0), Color(0.55, 0.97, 1.0, 1.0), 3, 2, 8, 3)
+	var sb_press: StyleBoxFlat = make_style(Color(0.04, 0.14, 0.22, 1.0), Color(1.0, 0.72, 0.18, 0.98), 3, 2, 8, 1)
 	return {
 		"normal": sb_norm,
 		"hover": sb_hover,
@@ -101,11 +100,11 @@ static func make_bar_styles(fill_col: Color) -> Dictionary:
 static func create_theme() -> Theme:
 	var th: Theme = Theme.new()
 
-	# Buttons
-	var btn_n: StyleBoxFlat = make_style(Color(0.10, 0.13, 0.21, 0.94), Color(0.24, 0.35, 0.52, 0.85), 6, 1, 8)
-	var btn_h: StyleBoxFlat = make_style(Color(0.14, 0.21, 0.34, 0.98), Color(0.0, 0.88, 1.0, 0.95), 6, 1, 8)
-	var btn_p: StyleBoxFlat = make_style(Color(0.08, 0.12, 0.20, 1.0), Color(1.0, 0.72, 0.18, 0.95), 6, 1, 8)
-	var btn_d: StyleBoxFlat = make_style(Color(0.06, 0.07, 0.12, 0.70), Color(0.15, 0.18, 0.26, 0.50), 6, 1, 8)
+	# Buttons (crisp pixel-art chamfered sci-fi/fantasy aesthetic)
+	var btn_n: StyleBoxFlat = make_style(Color(0.08, 0.115, 0.195, 0.95), Color(0.20, 0.33, 0.50, 0.90), 3, 1, 7)
+	var btn_h: StyleBoxFlat = make_style(Color(0.12, 0.19, 0.32, 0.98), Color(0.0, 0.88, 1.0, 0.98), 3, 1, 7)
+	var btn_p: StyleBoxFlat = make_style(Color(0.06, 0.10, 0.18, 1.0), Color(1.0, 0.72, 0.18, 0.98), 3, 2, 7)
+	var btn_d: StyleBoxFlat = make_style(Color(0.05, 0.065, 0.11, 0.72), Color(0.15, 0.18, 0.26, 0.50), 3, 1, 7)
 	var btn_f: StyleBoxEmpty = StyleBoxEmpty.new()
 	th.set_stylebox("normal", "Button", btn_n)
 	th.set_stylebox("hover", "Button", btn_h)

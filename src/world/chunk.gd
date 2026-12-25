@@ -13,9 +13,20 @@ var variants: PackedByteArray = PackedByteArray()
 var light_r: PackedByteArray = PackedByteArray()
 var light_g: PackedByteArray = PackedByteArray()
 var light_b: PackedByteArray = PackedByteArray()
+var sky_light: PackedByteArray = PackedByteArray()
+var block_r: PackedByteArray = PackedByteArray()
+var block_g: PackedByteArray = PackedByteArray()
+var block_b: PackedByteArray = PackedByteArray()
 var dirty_render: bool = true
 var dirty_light: bool = true
+var render_version: int = 1
 var light_version: int = 0
+var structure_chests: Array[Dictionary] = []
+
+
+func mark_dirty_render() -> void:
+	dirty_render = true
+	render_version += 1
 
 
 func _init(chunk_coords: Vector2i = Vector2i.ZERO) -> void:
@@ -26,12 +37,20 @@ func _init(chunk_coords: Vector2i = Vector2i.ZERO) -> void:
 	light_r.resize(TILE_COUNT)
 	light_g.resize(TILE_COUNT)
 	light_b.resize(TILE_COUNT)
+	sky_light.resize(TILE_COUNT)
+	block_r.resize(TILE_COUNT)
+	block_g.resize(TILE_COUNT)
+	block_b.resize(TILE_COUNT)
 	blocks.fill(0)
 	walls.fill(0)
 	variants.fill(0)
 	light_r.fill(0)
 	light_g.fill(0)
 	light_b.fill(0)
+	sky_light.fill(0)
+	block_r.fill(0)
+	block_g.fill(0)
+	block_b.fill(0)
 
 
 static func idx(lx: int, ly: int) -> int:
@@ -48,7 +67,7 @@ func set_block(lx: int, ly: int, block_id: int) -> void:
 	if lx < 0 or lx >= SIZE or ly < 0 or ly >= SIZE:
 		return
 	blocks[ly * SIZE + lx] = clampi(block_id, 0, 255)
-	dirty_render = true
+	mark_dirty_render()
 	dirty_light = true
 
 
@@ -62,7 +81,7 @@ func set_wall(lx: int, ly: int, wall_id: int) -> void:
 	if lx < 0 or lx >= SIZE or ly < 0 or ly >= SIZE:
 		return
 	walls[ly * SIZE + lx] = clampi(wall_id, 0, 255)
-	dirty_render = true
+	mark_dirty_render()
 	dirty_light = true
 
 
@@ -76,7 +95,7 @@ func set_variant(lx: int, ly: int, variant: int) -> void:
 	if lx < 0 or lx >= SIZE or ly < 0 or ly >= SIZE:
 		return
 	variants[ly * SIZE + lx] = variant & 3
-	dirty_render = true
+	mark_dirty_render()
 
 
 func set_light(lx: int, ly: int, r: int, g: int, b: int) -> void:

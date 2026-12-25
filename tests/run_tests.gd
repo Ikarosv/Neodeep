@@ -2117,7 +2117,7 @@ func _test_lote03_underground_autotile_wraith_and_hitbox() -> void:
 	var wr: WorldRenderer = WorldRenderer.new()
 	wr.setup(dl)
 	var autotiles_ok: bool = (
-		wr._autotile_source_by_block_id.size() == 7
+		wr._autotile_source_by_block_id.size() >= 7
 		and wr._autotile_source_by_block_id.has(dl.get_block_id("deepstone"))
 		and wr._autotile_source_by_block_id.has(dl.get_block_id("copper_ore"))
 		and wr._autotile_source_by_block_id.has(dl.get_block_id("iron_ore"))

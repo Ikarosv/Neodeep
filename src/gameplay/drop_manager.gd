@@ -55,6 +55,7 @@ func step(dt: float, chunk_mgr: ChunkManager, players: Dictionary, data_loader: 
 		return pickups
 
 	var to_remove: Array[int] = []
+	var topo: WorldTopology = chunk_mgr.get_active_topology()
 
 	for k in drops.keys():
 		var drop: ItemDrop = drops[k] as ItemDrop
@@ -66,25 +67,33 @@ func step(dt: float, chunk_mgr: ChunkManager, players: Dictionary, data_loader: 
 		if drop.age >= drop.pickup_delay:
 			for p_val in players.values():
 				var pl: PlayerEntity = p_val as PlayerEntity
-				var dist: float = drop.pos.distance_to(pl.pos)
+				var dist: float = topo.periodic_distance(drop.pos, pl.pos) if topo != null else drop.pos.distance_to(pl.pos)
 				if dist <= best_dist and pl.inventory.can_add_item(drop.item_id, 1, data_loader):
 					best_dist = dist
 					magnet_target = pl
 
 		if magnet_target != null:
-			var dir: Vector2 = (magnet_target.pos - drop.pos).normalized()
+			var dx_m: float = topo.shortest_dx(drop.pos.x, magnet_target.pos.x) if topo != null else (magnet_target.pos.x - drop.pos.x)
+			var dy_m: float = magnet_target.pos.y - drop.pos.y
+			var dir: Vector2 = Vector2(dx_m, dy_m).normalized()
 			drop.vel += dir * MAGNET_ACCEL * dt
 			if drop.vel.length() > MAX_MAGNET_SPEED:
 				drop.vel = drop.vel.normalized() * MAX_MAGNET_SPEED
 			drop.pos += drop.vel * dt
+			if topo != null and topo.wrap_x:
+				drop.pos.x = topo.wrap_world_x(drop.pos.x)
 			drop.on_ground = false
 		else:
-			drop.vel.y = minf(MAX_FALL_SPEED, drop.vel.y + GRAVITY * dt)
+			var grav_g: float = chunk_mgr.get_gravity_scale_at(drop.pos)
+			drop.vel.y = minf(MAX_FALL_SPEED * maxf(0.32, sqrt(grav_g)), drop.vel.y + GRAVITY * grav_g * dt)
 			if drop.on_ground:
 				drop.vel.x = move_toward(drop.vel.x, 0.0, GROUND_FRICTION * 60.0 * dt)
 			_move_drop_with_collisions(drop, chunk_mgr, dt)
+			if topo != null and topo.wrap_x:
+				drop.pos.x = topo.wrap_world_x(drop.pos.x)
 
-		if is_host and magnet_target != null and drop.pos.distance_to(magnet_target.pos) <= PICKUP_RADIUS:
+		var pickup_dist: float = topo.periodic_distance(drop.pos, magnet_target.pos) if (topo != null and magnet_target != null) else (drop.pos.distance_to(magnet_target.pos) if magnet_target != null else INF)
+		if is_host and magnet_target != null and pickup_dist <= PICKUP_RADIUS:
 			var leftover: int = magnet_target.inventory.add_item(drop.item_id, drop.count, data_loader)
 			var picked: int = drop.count - leftover
 			if picked > 0:

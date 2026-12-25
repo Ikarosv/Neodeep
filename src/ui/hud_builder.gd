@@ -4,8 +4,9 @@ extends CanvasLayer
 ## Code-first responsive UI/UX: Neo-Abyssal Dark-Glass theme, minimal gameplay HUD,
 ## crisp pixel-art slots with tier borders, screen-relative floating inventory, and refined modals.
 
-signal solo_requested(seed_val: int, flat_world: bool, world_type: String)
+signal solo_requested(seed_val: int, flat_world: bool, world_type: String, exp_size: String)
 signal continue_requested()
+signal continue_exp_requested()
 signal save_requested()
 signal host_requested(seed_val: int, port: int, flat_world: bool, world_type: String)
 signal join_requested(ip: String, port: int)
@@ -41,6 +42,27 @@ var ui_theme: Theme
 
 var menu_root: Control
 var continue_btn: Button
+var continue_exp_btn: Button
+var world_size_option: OptionButton
+var loading_overlay: Control
+var loading_label: Label
+var loading_bar: ProgressBar
+var minimap_card: PanelContainer
+var minimap_ctrl: MapOverlay.MinimapControl
+var fps_badge: PanelContainer
+var fps_label: Label
+var expanded_map_panel: PanelContainer
+var expanded_map_ctrl: MapOverlay.ExpandedMapControl
+var expanded_map_title: Label
+var rocket_hud_card: PanelContainer
+var rocket_state_label: Label
+var rocket_hull_bar: ProgressBar
+var rocket_hull_label: Label
+var rocket_fuel_bar: ProgressBar
+var rocket_fuel_label: Label
+var oxygen_bar: ProgressBar
+var oxygen_value_label: Label
+var oxygen_row: HBoxContainer
 var hud_root: Control
 var top_right_actions: HBoxContainer
 var debug_panel: PanelContainer
@@ -82,6 +104,8 @@ var attributes_panel: PanelContainer
 var cosmetic_shards_label: Label
 var cosmetic_list: VBoxContainer
 var cfg_numbers_check: CheckBox
+var cfg_combat_numbers_check: CheckBox
+var cfg_pause_sp_check: CheckBox
 var cfg_shake_check: CheckBox
 var cfg_touch_btn: Button
 var cfg_vol_btn: Button
@@ -182,7 +206,71 @@ func setup(p_settings: SettingsManager = null, p_cosmetics: CosmeticStore = null
 	_build_cosmetic_panel()
 	_build_touch_controls()
 	_build_cursor_preview()
+	_build_loading_overlay()
+	strip_button_focus_recursive(self)
 	show_menu()
+
+
+static func strip_button_focus_recursive(node: Node) -> void:
+	if node == null:
+		return
+	if node is BaseButton:
+		(node as BaseButton).focus_mode = Control.FOCUS_NONE
+	for child in node.get_children():
+		strip_button_focus_recursive(child)
+
+
+func _build_loading_overlay() -> void:
+	loading_overlay = ColorRect.new()
+	loading_overlay.name = "LoadingOverlay"
+	loading_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	loading_overlay.color = Color(0.03, 0.04, 0.08, 0.90)
+	loading_overlay.mouse_filter = Control.MOUSE_FILTER_STOP
+	loading_overlay.visible = false
+	loading_overlay.theme = ui_theme
+	add_child(loading_overlay)
+
+	var center: CenterContainer = CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	loading_overlay.add_child(center)
+
+	var card: PanelContainer = PanelContainer.new()
+	card.custom_minimum_size = Vector2(360, 0)
+	card.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.0, 0.85, 1.0, 0.85), 0.95, 10, 18))
+	center.add_child(card)
+
+	var vb: VBoxContainer = VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 10)
+	card.add_child(vb)
+
+	loading_label = Label.new()
+	loading_label.text = "Preparando mundo..."
+	loading_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	loading_label.add_theme_font_size_override("font_size", 14)
+	loading_label.add_theme_color_override("font_color", Color(0.85, 0.96, 1.0))
+	vb.add_child(loading_label)
+
+	loading_bar = _make_bar(Color(0.0, 0.85, 1.0))
+	loading_bar.custom_minimum_size = Vector2(320, 14)
+	loading_bar.max_value = 25
+	loading_bar.value = 0
+	vb.add_child(loading_bar)
+
+
+func show_loading(current: int, total: int, text: String = "Preparando mundo...") -> void:
+	if loading_overlay == null:
+		return
+	loading_overlay.visible = true
+	if loading_label != null:
+		loading_label.text = text
+	if loading_bar != null:
+		loading_bar.max_value = maxi(1, total)
+		loading_bar.value = clampi(current, 0, maxi(1, total))
+
+
+func hide_loading() -> void:
+	if loading_overlay != null:
+		loading_overlay.visible = false
 
 
 func _process(dt: float) -> void:
@@ -508,11 +596,26 @@ func _build_menu() -> void:
 
 	continue_btn = Button.new()
 	continue_btn.text = "Continuar Mundo Salvo"
+	continue_btn.focus_mode = Control.FOCUS_NONE
 	continue_btn.add_theme_stylebox_override("normal", pri_styles["normal"] as StyleBoxFlat)
 	continue_btn.add_theme_stylebox_override("hover", pri_styles["hover"] as StyleBoxFlat)
 	continue_btn.add_theme_stylebox_override("pressed", pri_styles["pressed"] as StyleBoxFlat)
-	continue_btn.pressed.connect(func() -> void: continue_requested.emit())
+	continue_btn.pressed.connect(func() -> void:
+		if not menu_root.visible:
+			return
+		continue_requested.emit()
+	)
 	vbox.add_child(continue_btn)
+
+	continue_exp_btn = Button.new()
+	continue_exp_btn.text = "Continuar Experimental"
+	continue_exp_btn.focus_mode = Control.FOCUS_NONE
+	continue_exp_btn.pressed.connect(func() -> void:
+		if not menu_root.visible:
+			return
+		continue_exp_requested.emit()
+	)
+	vbox.add_child(continue_exp_btn)
 
 	var seed_row: HBoxContainer = HBoxContainer.new()
 	seed_row.add_theme_constant_override("separation", 8)
@@ -558,12 +661,42 @@ func _build_menu() -> void:
 	flat_world_check.visible = OS.is_debug_build()
 	vbox.add_child(flat_world_check)
 
+	var ws_row: HBoxContainer = HBoxContainer.new()
+	ws_row.add_theme_constant_override("separation", 8)
+	vbox.add_child(ws_row)
+
+	var ws_lbl: Label = Label.new()
+	ws_lbl.text = "Modo / Tamanho"
+	ws_lbl.add_theme_font_size_override("font_size", 12)
+	ws_lbl.add_theme_color_override("font_color", Color(0.68, 0.78, 0.92))
+	ws_row.add_child(ws_lbl)
+
+	world_size_option = OptionButton.new()
+	world_size_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var ws_items: Array[Array] = [
+		["Legado (Clássico)", "legacy"],
+		["Exp • Pequeno (2048x512)", "small"],
+		["Exp • Médio (4096x768)", "medium"],
+		["Exp • Grande (8192x1024)", "large"],
+		["Exp • Infinito Horizontal", "infinite"]
+	]
+	for idx_ws in range(ws_items.size()):
+		world_size_option.add_item(str(ws_items[idx_ws][0]), idx_ws)
+		world_size_option.set_item_metadata(idx_ws, str(ws_items[idx_ws][1]))
+	world_size_option.select(1) # Default selection highlights experimental demo while keeping Legado selectable
+	ws_row.add_child(world_size_option)
+
 	var solo_btn: Button = Button.new()
 	solo_btn.text = "Novo Mundo Solo"
+	solo_btn.focus_mode = Control.FOCUS_NONE
 	solo_btn.add_theme_stylebox_override("normal", pri_styles["normal"] as StyleBoxFlat)
 	solo_btn.add_theme_stylebox_override("hover", pri_styles["hover"] as StyleBoxFlat)
 	solo_btn.add_theme_stylebox_override("pressed", pri_styles["pressed"] as StyleBoxFlat)
-	solo_btn.pressed.connect(func() -> void: solo_requested.emit(_parse_seed(), _is_flat_world_checked(), _get_selected_world_type()))
+	solo_btn.pressed.connect(func() -> void:
+		if not menu_root.visible:
+			return
+		solo_requested.emit(_parse_seed(), _is_flat_world_checked(), _get_selected_world_type(), _get_selected_world_size())
+	)
 	vbox.add_child(solo_btn)
 
 	# Sub-card Co-op
@@ -604,14 +737,22 @@ func _build_menu() -> void:
 
 	var host_btn: Button = Button.new()
 	host_btn.text = "Hospedar Co-op"
+	host_btn.focus_mode = Control.FOCUS_NONE
 	host_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	host_btn.pressed.connect(func() -> void: host_requested.emit(_parse_seed(), _parse_port(), _is_flat_world_checked(), _get_selected_world_type()))
+	host_btn.pressed.connect(func() -> void:
+		if not menu_root.visible:
+			return
+		host_requested.emit(_parse_seed(), _parse_port(), _is_flat_world_checked(), _get_selected_world_type())
+	)
 	coop_btns.add_child(host_btn)
 
 	var join_btn: Button = Button.new()
 	join_btn.text = "Entrar Co-op"
+	join_btn.focus_mode = Control.FOCUS_NONE
 	join_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	join_btn.pressed.connect(func() -> void:
+		if not menu_root.visible:
+			return
 		var raw_target: String = ip_input.text.strip_edges()
 		if raw_target.to_upper().begins_with("NEO-"):
 			var decoded: Dictionary = LobbyService.decode_room_code(raw_target)
@@ -681,6 +822,16 @@ func _build_hud() -> void:
 	energy_value_label = _attach_bar_label(energy_bar)
 	bars_box.add_child(_wrap_bar_row("energy", energy_bar))
 
+	oxygen_bar = _make_bar(Color(0.45, 0.90, 1.0))
+	oxygen_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	oxygen_bar.custom_minimum_size = Vector2(204, 14)
+	oxygen_bar.max_value = 100.0
+	oxygen_bar.value = 100.0
+	oxygen_value_label = _attach_bar_label(oxygen_bar)
+	oxygen_row = _wrap_bar_row("energy", oxygen_bar)
+	oxygen_row.visible = false
+	bars_box.add_child(oxygen_row)
+
 	clock_label = Label.new()
 	clock_label.text = ""
 	clock_label.visible = false
@@ -734,10 +885,14 @@ func _build_hud() -> void:
 	# Top-right actions bar (ONLY shown when inventory is open; grows cleanly leftwards)
 	top_right_actions = HBoxContainer.new()
 	top_right_actions.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	# Bottom-right actions bar (ONLY visible while inventory is open per required layout)
+	top_right_actions = HBoxContainer.new()
+	top_right_actions.name = "BottomRightActions"
+	top_right_actions.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	top_right_actions.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	top_right_actions.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	top_right_actions.offset_right = -14
-	top_right_actions.offset_top = 12
-	top_right_actions.offset_bottom = 44
+	top_right_actions.offset_bottom = -82
 	top_right_actions.alignment = BoxContainer.ALIGNMENT_END
 	top_right_actions.add_theme_constant_override("separation", 6)
 	top_right_actions.visible = false
@@ -745,28 +900,181 @@ func _build_hud() -> void:
 
 	var attr_btn: Button = Button.new()
 	attr_btn.text = "Atributos [C]"
+	attr_btn.focus_mode = Control.FOCUS_NONE
 	attr_btn.pressed.connect(toggle_attributes)
 	top_right_actions.add_child(attr_btn)
 
 	var cos_btn: Button = Button.new()
 	cos_btn.text = "Cosméticos"
+	cos_btn.focus_mode = Control.FOCUS_NONE
 	cos_btn.pressed.connect(toggle_cosmetics)
 	top_right_actions.add_child(cos_btn)
 
 	var cfg_btn: Button = Button.new()
 	cfg_btn.text = "Config"
+	cfg_btn.focus_mode = Control.FOCUS_NONE
 	cfg_btn.pressed.connect(toggle_settings)
 	top_right_actions.add_child(cfg_btn)
 
 	var save_btn: Button = Button.new()
 	save_btn.text = "Salvar"
-	save_btn.pressed.connect(func() -> void: save_requested.emit())
+	save_btn.focus_mode = Control.FOCUS_NONE
+	save_btn.pressed.connect(func() -> void:
+		if top_right_actions.visible:
+			save_requested.emit()
+	)
 	top_right_actions.add_child(save_btn)
 
 	var exit_btn: Button = Button.new()
 	exit_btn.text = "Menu"
-	exit_btn.pressed.connect(func() -> void: quit_to_menu_requested.emit())
+	exit_btn.focus_mode = Control.FOCUS_NONE
+	exit_btn.pressed.connect(func() -> void:
+		if top_right_actions.visible:
+			quit_to_menu_requested.emit()
+	)
 	top_right_actions.add_child(exit_btn)
+
+	# Top-right Minimap (always visible in gameplay) + FPS badge immediately to its left (DEBUG ONLY)
+	minimap_card = PanelContainer.new()
+	minimap_card.name = "MinimapCard"
+	minimap_card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	minimap_card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	minimap_card.offset_right = -12
+	minimap_card.offset_top = 12
+	minimap_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	minimap_card.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.0, 0.85, 1.0, 0.82), 0.92, 3, 5))
+	hud_root.add_child(minimap_card)
+
+	var mm_vb: VBoxContainer = VBoxContainer.new()
+	mm_vb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mm_vb.add_theme_constant_override("separation", 2)
+	minimap_card.add_child(mm_vb)
+
+	minimap_ctrl = MapOverlay.MinimapControl.new()
+	mm_vb.add_child(minimap_ctrl)
+
+	var mm_hint: Label = Label.new()
+	mm_hint.text = "[M] Mapa"
+	mm_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mm_hint.add_theme_font_size_override("font_size", 10)
+	mm_hint.add_theme_color_override("font_color", Color(0.62, 0.86, 0.98))
+	mm_vb.add_child(mm_hint)
+
+	fps_badge = PanelContainer.new()
+	fps_badge.name = "DebugFpsBadge"
+	fps_badge.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	fps_badge.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	fps_badge.offset_right = -196
+	fps_badge.offset_top = 12
+	fps_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fps_badge.visible = false
+	fps_badge.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(1.0, 0.67, 0.0, 0.88), 0.90, 3, 6))
+	hud_root.add_child(fps_badge)
+
+	fps_label = Label.new()
+	fps_label.text = "FPS: 60"
+	fps_label.add_theme_font_size_override("font_size", 10)
+	fps_label.add_theme_color_override("font_color", Color(1.0, 0.88, 0.48))
+	fps_badge.add_child(fps_label)
+
+	# Compact Rocket Cockpit HUD card in BOTTOM-LEFT corner (no overlap with HUD/hotbar/map/inventory)
+	rocket_hud_card = PanelContainer.new()
+	rocket_hud_card.name = "RocketHudCard"
+	rocket_hud_card.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	rocket_hud_card.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	rocket_hud_card.offset_left = 12
+	rocket_hud_card.offset_bottom = -14
+	rocket_hud_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rocket_hud_card.visible = false
+	rocket_hud_card.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.0, 0.88, 1.0, 0.90), 0.92, 3, 7))
+	hud_root.add_child(rocket_hud_card)
+
+	var rk_vb: VBoxContainer = VBoxContainer.new()
+	rk_vb.custom_minimum_size = Vector2(226, 0)
+	rk_vb.add_theme_constant_override("separation", 4)
+	rocket_hud_card.add_child(rk_vb)
+
+	rocket_state_label = Label.new()
+	rocket_state_label.text = "NAVE • Estacionado"
+	rocket_state_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rocket_state_label.add_theme_font_size_override("font_size", 11)
+	rocket_state_label.add_theme_color_override("font_color", Color(0.68, 0.96, 1.0))
+	rk_vb.add_child(rocket_state_label)
+
+	rocket_hull_bar = _make_bar(Color(0.18, 0.84, 0.56))
+	rocket_hull_bar.custom_minimum_size = Vector2(214, 13)
+	rocket_hull_bar.max_value = 200.0
+	rocket_hull_bar.value = 200.0
+	rocket_hull_label = _attach_bar_label(rocket_hull_bar)
+	rk_vb.add_child(rocket_hull_bar)
+
+	rocket_fuel_bar = _make_bar(Color(1.0, 0.67, 0.0))
+	rocket_fuel_bar.custom_minimum_size = Vector2(214, 13)
+	rocket_fuel_bar.max_value = 100.0
+	rocket_fuel_bar.value = 100.0
+	rocket_fuel_label = _attach_bar_label(rocket_fuel_bar)
+	rk_vb.add_child(rocket_fuel_bar)
+
+	# Expanded Map Modal (toggled via M key)
+	expanded_map_panel = PanelContainer.new()
+	expanded_map_panel.name = "ExpandedMapPanel"
+	expanded_map_panel.anchor_left = 0.08
+	expanded_map_panel.anchor_right = 0.92
+	expanded_map_panel.anchor_top = 0.08
+	expanded_map_panel.anchor_bottom = 0.90
+	expanded_map_panel.visible = false
+	expanded_map_panel.add_theme_stylebox_override("panel", UiThemeFactory.make_card_style(Color(0.0, 0.88, 1.0, 0.90), 0.96, 4, 10))
+	hud_root.add_child(expanded_map_panel)
+
+	var em_vb: VBoxContainer = VBoxContainer.new()
+	em_vb.add_theme_constant_override("separation", 6)
+	expanded_map_panel.add_child(em_vb)
+
+	var em_hdr: HBoxContainer = HBoxContainer.new()
+	em_hdr.add_theme_constant_override("separation", 6)
+	em_vb.add_child(em_hdr)
+
+	expanded_map_title = Label.new()
+	expanded_map_title.text = "MAPA DE EXPLORAÇÃO — Planeta"
+	expanded_map_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	expanded_map_title.add_theme_font_size_override("font_size", 14)
+	expanded_map_title.add_theme_color_override("font_color", Color(0.68, 0.96, 1.0))
+	em_hdr.add_child(expanded_map_title)
+
+	var em_zin: Button = Button.new()
+	em_zin.text = "+"
+	em_zin.focus_mode = Control.FOCUS_NONE
+	em_zin.pressed.connect(func() -> void: expanded_map_ctrl.adjust_zoom(0.5))
+	em_hdr.add_child(em_zin)
+
+	var em_zout: Button = Button.new()
+	em_zout.text = "-"
+	em_zout.focus_mode = Control.FOCUS_NONE
+	em_zout.pressed.connect(func() -> void: expanded_map_ctrl.adjust_zoom(-0.5))
+	em_hdr.add_child(em_zout)
+
+	var em_ctr: Button = Button.new()
+	em_ctr.text = "Centralizar"
+	em_ctr.focus_mode = Control.FOCUS_NONE
+	em_ctr.pressed.connect(func() -> void: expanded_map_ctrl.center_on_player())
+	em_hdr.add_child(em_ctr)
+
+	var em_ovr: Button = Button.new()
+	em_ovr.text = "Visão Geral"
+	em_ovr.focus_mode = Control.FOCUS_NONE
+	em_ovr.pressed.connect(func() -> void: expanded_map_ctrl.reset_overview())
+	em_hdr.add_child(em_ovr)
+
+	var em_cls: Button = Button.new()
+	em_cls.text = "Fechar [M]"
+	em_cls.focus_mode = Control.FOCUS_NONE
+	em_cls.pressed.connect(toggle_expanded_map)
+	em_hdr.add_child(em_cls)
+
+	expanded_map_ctrl = MapOverlay.ExpandedMapControl.new()
+	expanded_map_ctrl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	expanded_map_ctrl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	em_vb.add_child(expanded_map_ctrl)
 
 	# Discreet feedback toast pill above hotbar
 	toast_panel = PanelContainer.new()
@@ -835,8 +1143,7 @@ func _build_hud() -> void:
 	debug_panel.add_child(dbg_vbox)
 
 	debug_label = Label.new()
-	debug_label.add_theme_font_size_override("font_size", 11)
-	debug_label.add_theme_color_override("font_color", Color(0.85, 0.95, 1.0))
+	debug_label.visible = false # All telemetry moved beside top-right Minimap (no duplication)
 	dbg_vbox.add_child(debug_label)
 
 	var dbg_grid: GridContainer = GridContainer.new()
@@ -860,7 +1167,14 @@ func _build_hud() -> void:
 		["Kit Base Viva", "give_base_kit", ""],
 		["Kit Classes", "give_classes_kit", ""],
 		["Kit Marco 3", "give_endgame_kit", ""],
-		["Números HUD", "toggle_hud_numbers", ""]
+		["Números HUD", "toggle_hud_numbers", ""],
+		["Foguete (G)", "toggle_rocket", ""],
+		["Emenda X=0", "tp_seam", ""],
+		["Próx. Bioma", "tp_next_biome", ""],
+		["Céu", "tp_layer", "sky"],
+		["Superfície", "tp_layer", "surface"],
+		["Submundo", "tp_layer", "hell"],
+		["Lua (0.16g)", "tp_layer", "moon"]
 	]
 	for spec in dbg_buttons:
 		var lbl: String = str(spec[0])
@@ -1082,13 +1396,14 @@ func _build_inventory_panel() -> void:
 	craft_list.add_theme_constant_override("separation", 4)
 	craft_scroll.add_child(craft_list)
 
-	# RIGHT SIDE OF SCREEN: Compact Armor Card + Compact 5-Accessory Card
+	# RIGHT SIDE OF SCREEN: Equipment directly BELOW the top-right Minimap (visible ONLY with inventory)
 	var right_equip_col: VBoxContainer = VBoxContainer.new()
 	right_equip_col.anchor_left = 1.0
 	right_equip_col.anchor_right = 1.0
-	right_equip_col.anchor_top = 0.09
-	right_equip_col.anchor_bottom = 0.94
-	right_equip_col.offset_right = -14
+	right_equip_col.anchor_top = 0.0
+	right_equip_col.anchor_bottom = 0.88
+	right_equip_col.offset_top = 166
+	right_equip_col.offset_right = -12
 	right_equip_col.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	right_equip_col.alignment = BoxContainer.ALIGNMENT_BEGIN
 	right_equip_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1432,13 +1747,17 @@ func show_menu(msg: String = "") -> void:
 	_hovered_inv_slot = -1
 	status_label.text = msg
 	if continue_btn != null:
-		continue_btn.visible = SaveManager.has_save()
+		continue_btn.visible = SaveManager.has_save("world_1")
+	if continue_exp_btn != null:
+		continue_exp_btn.visible = SaveManager.has_save("world_exp_1")
 
 
 func show_hud() -> void:
 	menu_root.visible = false
 	hud_root.visible = true
 	inventory_panel.visible = false
+	if is_inside_tree() and get_viewport() != null:
+		get_viewport().gui_release_focus()
 	if top_right_actions != null:
 		top_right_actions.visible = false
 	if attributes_panel != null:
@@ -1463,7 +1782,19 @@ func is_inventory_open() -> bool:
 func is_any_modal_open() -> bool:
 	if not hud_root.visible:
 		return false
-	return inventory_panel.visible or (attributes_panel != null and attributes_panel.visible) or (settings_panel != null and settings_panel.visible) or (cosmetic_panel != null and cosmetic_panel.visible)
+	return inventory_panel.visible or (expanded_map_panel != null and expanded_map_panel.visible) or (attributes_panel != null and attributes_panel.visible) or (settings_panel != null and settings_panel.visible) or (cosmetic_panel != null and cosmetic_panel.visible)
+
+
+func toggle_expanded_map() -> void:
+	if not hud_root.visible or expanded_map_panel == null:
+		return
+	var next_vis: bool = not expanded_map_panel.visible
+	if next_vis and inventory_panel.visible:
+		close_inventory()
+	expanded_map_panel.visible = next_vis
+	if expanded_map_panel.visible:
+		expanded_map_ctrl.center_on_player()
+		expanded_map_ctrl.queue_redraw()
 
 
 func toggle_inventory() -> void:
@@ -1507,6 +1838,8 @@ func close_inventory() -> void:
 		settings_panel.visible = false
 	if cosmetic_panel != null:
 		cosmetic_panel.visible = false
+	if expanded_map_panel != null:
+		expanded_map_panel.visible = false
 	_selected_inv_slot = -1
 	_hovered_inv_slot = -1
 
@@ -1537,6 +1870,8 @@ func toggle_craft_filter() -> void:
 func toggle_debug() -> void:
 	debug_visible = not debug_visible
 	debug_panel.visible = debug_visible
+	if fps_badge != null:
+		fps_badge.visible = debug_visible
 
 
 func is_pointer_over_debug() -> bool:
@@ -1608,6 +1943,24 @@ func _build_settings_panel() -> void:
 	)
 	vb.add_child(cfg_shake_check)
 
+	cfg_combat_numbers_check = CheckBox.new()
+	cfg_combat_numbers_check.text = "Números de Dano/Cura"
+	cfg_combat_numbers_check.toggled.connect(func(on: bool) -> void:
+		if settings_mgr != null:
+			settings_mgr.show_combat_numbers = on
+		settings_changed.emit()
+	)
+	vb.add_child(cfg_combat_numbers_check)
+
+	cfg_pause_sp_check = CheckBox.new()
+	cfg_pause_sp_check.text = "Pausar jogo ao abrir Config (Solo)"
+	cfg_pause_sp_check.toggled.connect(func(on: bool) -> void:
+		if settings_mgr != null:
+			settings_mgr.pause_on_settings_sp = on
+		settings_changed.emit()
+	)
+	vb.add_child(cfg_pause_sp_check)
+
 	cfg_touch_btn = Button.new()
 	cfg_touch_btn.pressed.connect(func() -> void:
 		if settings_mgr == null:
@@ -1661,6 +2014,10 @@ func _refresh_settings_ui() -> void:
 		cfg_numbers_check.set_pressed_no_signal(settings_mgr.show_resource_numbers)
 	if cfg_shake_check != null:
 		cfg_shake_check.set_pressed_no_signal(settings_mgr.screen_shake)
+	if cfg_combat_numbers_check != null:
+		cfg_combat_numbers_check.set_pressed_no_signal(settings_mgr.show_combat_numbers)
+	if cfg_pause_sp_check != null:
+		cfg_pause_sp_check.set_pressed_no_signal(settings_mgr.pause_on_settings_sp)
 	if cfg_touch_btn != null:
 		var lbl_map: Dictionary = {"auto": "Automático", "on": "Ligado", "off": "Desligado"}
 		cfg_touch_btn.text = "Controles Touch: " + str(lbl_map.get(settings_mgr.touch_controls_mode, "Auto"))
@@ -1961,6 +2318,15 @@ func _on_npc_btn_pressed(idx: int) -> void:
 		npc_service_requested.emit("merchant", "buy_potion" if idx == 1 else "buy_seal")
 
 
+func _get_selected_world_size() -> String:
+	if world_size_option == null:
+		return "legacy"
+	var idx: int = world_size_option.selected
+	if idx < 0:
+		return "legacy"
+	return str(world_size_option.get_item_metadata(idx))
+
+
 func update_hud(
 	player: PlayerEntity,
 	data_loader: DataLoader,
@@ -1969,7 +2335,8 @@ func update_hud(
 	active_boss: EnemyEntity,
 	base_mgr: BaseManager,
 	peer_count: int,
-	fps: int
+	fps: int,
+	perf_metrics: Dictionary = {}
 ) -> void:
 	if player == null:
 		return
@@ -1992,6 +2359,14 @@ func update_hud(
 	if energy_value_label != null:
 		energy_value_label.visible = show_resource_numbers
 		energy_value_label.text = "EN %d / %d" % [int(player.energy), int(player.max_energy)]
+	if oxygen_row != null and oxygen_bar != null:
+		var show_o2: bool = bool(perf_metrics.get("in_vacuum", false)) or (player.oxygen < player.max_oxygen - 0.1)
+		oxygen_row.visible = show_o2
+		oxygen_bar.max_value = player.max_oxygen
+		oxygen_bar.value = player.oxygen
+		if oxygen_value_label != null:
+			oxygen_value_label.visible = show_o2
+			oxygen_value_label.text = "O2 %d%%" % int(roundf(player.oxygen / maxf(1.0, player.max_oxygen) * 100.0))
 
 	var can_time: bool = player.has_info_capability("shows_time", data_loader)
 	var can_loc: bool = player.has_info_capability("shows_location", data_loader)
@@ -2110,13 +2485,84 @@ func update_hud(
 		_last_core_points = player.core_points
 		_refresh_attributes(player)
 
-	if debug_visible:
+	if minimap_ctrl != null:
+		minimap_ctrl.chunk_mgr = chunk_mgr
+		minimap_ctrl.player_pos = player.pos
+		minimap_ctrl.exploration_map = perf_metrics.get("exploration_map", null) as ExplorationMap
+	if expanded_map_ctrl != null:
+		expanded_map_ctrl.chunk_mgr = chunk_mgr
+		expanded_map_ctrl.player_pos = player.pos
+		var rk_map: Dictionary = perf_metrics.get("rocket", {}) as Dictionary
+		expanded_map_ctrl.rocket_active = bool(rk_map.get("active", false))
+		expanded_map_ctrl.rocket_body = str(rk_map.get("body", "planet"))
+		expanded_map_ctrl.rocket_pos = rk_map.get("pos", Vector2.ZERO) as Vector2
+		expanded_map_ctrl.exploration_map = perf_metrics.get("exploration_map", null) as ExplorationMap
+		if expanded_map_panel != null and expanded_map_panel.visible:
+			var b_lbl: String = "Lua" if (chunk_mgr != null and chunk_mgr.active_body == "moon") else "Planeta"
+			var exp_cnt: int = expanded_map_ctrl.exploration_map.get_discovered_count(chunk_mgr.active_body) if (expanded_map_ctrl.exploration_map != null and chunk_mgr != null) else 0
+			expanded_map_title.text = "MAPA DE EXPLORAÇÃO — %s (%d chunks descobertos)" % [b_lbl, exp_cnt]
+			expanded_map_ctrl.queue_redraw()
+
+	if fps_badge != null:
+		fps_badge.visible = debug_visible
+
+	var rk_info: Dictionary = perf_metrics.get("rocket_info", {})
+	if rocket_hud_card != null:
+		var rk_on: bool = bool(rk_info.get("active", false))
+		rocket_hud_card.visible = rk_on
+		if rk_on:
+			var f_lbl: String = str(rk_info.get("flight_label", "Estacionado"))
+			var f_val: float = float(rk_info.get("fuel", 100.0))
+			var f_max: float = maxf(1.0, float(rk_info.get("max_fuel", 100.0)))
+			var h_val: float = float(rk_info.get("hull_hp", 200.0))
+			var h_max: float = maxf(1.0, float(rk_info.get("max_hull_hp", 200.0)))
+			var ang_deg: int = int(roundf(rad_to_deg(float(rk_info.get("angle", 0.0)))))
+			var is_dbg: bool = debug_visible
+			var ret_tag: String = " • W retorna" if (bool(rk_info.get("return_armed", false)) and str(rk_info.get("flight_state", "")) == "landed_moon") else ""
+			rocket_state_label.text = "NAVE • %s (%d°)%s" % [f_lbl, ang_deg, ret_tag]
+			rocket_hull_bar.max_value = h_max
+			rocket_hull_bar.value = h_val
+			rocket_hull_label.text = "INT: %d / %d" % [int(ceilf(h_val)), int(h_max)]
+			rocket_fuel_bar.max_value = f_max
+			rocket_fuel_bar.value = f_max if is_dbg else f_val
+			rocket_fuel_label.text = "COMB: ∞ (DEBUG)" if is_dbg else ("COMB: %d%%" % int(roundf(f_val / f_max * 100.0)))
+
+	if debug_visible and fps_label != null:
 		var tx: int = floori(player.pos.x / 16.0)
 		var ty: int = floori(player.pos.y / 16.0)
 		var cc: Vector2i = ChunkManager.world_to_chunk(tx, ty)
-		debug_label.text = "FPS: %d | Tile: (%d, %d) | Chunk: %s\nPeers: %d | iFrame: %.2f" % [
-			fps, tx, ty, str(cc), peer_count, player.iframe_timer
-		]
+		if chunk_mgr != null and chunk_mgr.is_experimental():
+			var ctx_d: Dictionary = chunk_mgr.get_biome_context_at(tx, ty)
+			var topo_d: WorldTopology = chunk_mgr.get_active_topology()
+			var p_cnt: int = chunk_mgr.planet_chunks.size()
+			var m_cnt: int = chunk_mgr.moon_chunks.size()
+			var p95_ms: float = float(perf_metrics.get("p95_frame_ms", 0.0))
+			var mem_mb: float = float(perf_metrics.get("mem_mb", 0.0))
+			var avg_g: float = float(chunk_mgr.perf_stats.get("avg_gen_ms", 0.0))
+			var max_g: float = float(chunk_mgr.perf_stats.get("max_gen_ms", 0.0))
+			var orb_deg: float = rad_to_deg(chunk_mgr.orbital_state.get_orbit_angle()) if chunk_mgr.orbital_state != null else 0.0
+			var r_stat: String = str(perf_metrics.get("rocket_status", "off"))
+			var wrap_tag: String = "wrap" if (topo_d != null and topo_d.wrap_x) else "inf"
+			var surf_y_d: int = chunk_mgr.world_gen.get_surface_y(chunk_mgr.canonical_tile_x(tx))
+			var mat_top: String = str(data_loader.get_block(chunk_mgr.get_block_at(tx, surf_y_d)).get("code", "air"))
+			var mat_sub: String = str(data_loader.get_block(chunk_mgr.get_block_at(tx, surf_y_d + 2)).get("code", "air"))
+			fps_label.text = (
+				"FPS: %d | p95: %.1fms | RAM: %.1fMB | Ch P:%d M:%d\n" +
+				"Gen: %.2f/%.2fms | Evict: %d | Pref M: %d\n" +
+				"Seed: %d | %s (%s) | %s (%d,%d) %s\n" +
+				"Bio: %s | Mat: %s/%s | D:%dt | %.2fg\n" +
+				"Orb: %.0f° | Nave: %s"
+			) % [
+				fps, p95_ms, mem_mb, p_cnt, m_cnt,
+				avg_g, max_g, int(chunk_mgr.perf_stats.get("evictions", 0)), int(chunk_mgr.perf_stats.get("moon_prefetched", 0)),
+				chunk_mgr.world_gen.seed_value, chunk_mgr.size_id, wrap_tag, chunk_mgr.active_body, tx, ty, str(cc),
+				str(ctx_d.get("key", "")), mat_top, mat_sub, int(ctx_d.get("depth", 0)), float(ctx_d.get("gravity_g", 1.0)),
+				orb_deg, r_stat
+			]
+		else:
+			fps_label.text = "FPS: %d | Tile: (%d,%d) %s\nPeers: %d | iF: %.2f" % [
+				fps, tx, ty, str(cc), peer_count, player.iframe_timer
+			]
 
 
 func _refresh_equipment_and_base(

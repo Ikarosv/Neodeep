@@ -1008,6 +1008,62 @@
       "scaling": { "INT": "C", "DES": "D" },
       "icon_coords": [2, 4],
       "equipped_coords": [2, 4]
+    },
+    {
+      "id": "rocket_fuel",
+      "name": "Célula de Combustível Neo",
+      "description": "Injeta +35 de combustível no tanque do foguete. Não é consumida se o tanque estiver cheio.",
+      "kind": "consumable",
+      "fuel_amount": 35.0,
+      "tier": 1,
+      "max_stack": 20,
+      "icon_coords": [5, 1],
+      "equipped_coords": [5, 1]
+    },
+    {
+      "id": "abyssal_pickaxe",
+      "name": "Picareta Abissal",
+      "description": "Ferramenta Tier 3 forjada em cristal abissal; escava qualquer rocha comum e lunar com rapidez.",
+      "kind": "tool",
+      "tool_power": 5,
+      "attack_cooldown": 0.18,
+      "requirements": { "FOR": 12 },
+      "archetype_hint": "ferramenta",
+      "scaling": { "FOR": "C" },
+      "tier": 3,
+      "max_stack": 1,
+      "icon_coords": [2, 0],
+      "equipped_coords": [2, 0],
+      "vfx": "impact",
+      "place_block": null
+    },
+    {
+      "id": "vacuum_suit_helm",
+      "name": "Capacete de Vácuo Neo",
+      "description": "Elmo pressurizado selado contra o vácuo espacial e lunar.",
+      "kind": "armor",
+      "slot": "head",
+      "defense": 6,
+      "vacuum_sealed": true,
+      "oxygen_suit": true,
+      "requirements": { "VIT": 11 },
+      "tier": 3,
+      "max_stack": 1,
+      "color_hex": "#2F4858",
+      "accent_hex": "#00E5FF",
+      "icon_coords": [6, 2],
+      "equipped_coords": [6, 2],
+      "place_block": null
+    },
+    {
+      "id": "rocket_module",
+      "name": "Módulo de Foguete Neo",
+      "description": "Núcleo de propulsão necessário para implantar o foguete espacial pela primeira vez.",
+      "kind": "material",
+      "tier": 3,
+      "max_stack": 1,
+      "icon_coords": [5, 1],
+      "place_block": null
     }
   ]
 }

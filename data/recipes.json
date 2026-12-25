@@ -562,6 +562,50 @@
         { "item": "iron_bar", "amount": 3 },
         { "item": "neo_crystal", "amount": 1 }
       ]
+    },
+    {
+      "id": "craft_rocket_fuel",
+      "output": "rocket_fuel",
+      "amount": 2,
+      "station": "furnace",
+      "ingredients": [
+        { "item": "neo_crystal", "amount": 2 },
+        { "item": "copper_ore", "amount": 2 }
+      ]
+    },
+    {
+      "id": "craft_abyssal_pickaxe",
+      "output": "abyssal_pickaxe",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "abyss_crystal", "amount": 8 },
+        { "item": "iron_bar", "amount": 6 },
+        { "item": "neo_crystal", "amount": 4 }
+      ]
+    },
+    {
+      "id": "craft_vacuum_suit_helm",
+      "output": "vacuum_suit_helm",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 6 },
+        { "item": "abyss_crystal", "amount": 4 },
+        { "item": "neo_crystal", "amount": 6 }
+      ]
+    },
+    {
+      "id": "craft_rocket_module",
+      "output": "rocket_module",
+      "amount": 1,
+      "station": "neo_table",
+      "ingredients": [
+        { "item": "iron_bar", "amount": 12 },
+        { "item": "neo_crystal", "amount": 8 },
+        { "item": "abyss_crystal", "amount": 6 },
+        { "item": "rocket_fuel", "amount": 2 }
+      ]
     }
   ]
 }

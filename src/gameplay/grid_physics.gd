@@ -27,19 +27,9 @@ const STAMINA_REGEN_PER_SEC: float = 26.0
 const ENERGY_REGEN_PER_SEC: float = 8.0
 
 
-static func step_player(player: PlayerEntity, input: InputState, chunk_mgr: ChunkManager, dt: float) -> void:
-	# Update hotbar slot if requested
-	if input.hotbar_slot >= 0 and input.hotbar_slot < Inventory.HOTBAR_SIZE:
-		player.selected_slot = input.hotbar_slot
-
-	var was_on_ground: bool = player.on_ground
-	player.last_fall_damage = 0.0
-	if player.on_ground or player.on_ladder:
-		player.fall_peak_y = player.pos.y
-	else:
-		player.fall_peak_y = minf(player.fall_peak_y, player.pos.y)
-
-	# Cooldowns & regeneration
+static func tick_player_timers(player: PlayerEntity, dt: float) -> void:
+	# Always tick damage/invulnerability/status timers even while boarded inside rocket
+	player.step_visual_offset_y = move_toward(player.step_visual_offset_y, 0.0, 140.0 * dt)
 	player.iframe_timer = maxf(0.0, player.iframe_timer - dt)
 	player.dodge_cooldown = maxf(0.0, player.dodge_cooldown - dt)
 	player.attack_anim_timer = maxf(0.0, player.attack_anim_timer - dt)
@@ -53,6 +43,22 @@ static func step_player(player: PlayerEntity, input: InputState, chunk_mgr: Chun
 	player.anim_time += dt
 	var e_regen: float = ENERGY_REGEN_PER_SEC + (8.0 if player.bard_buff_timer > 0.0 else 0.0)
 	player.energy = minf(player.max_energy, player.energy + e_regen * dt)
+
+
+static func step_player(player: PlayerEntity, input: InputState, chunk_mgr: ChunkManager, dt: float) -> void:
+	# Update hotbar slot if requested
+	if input.hotbar_slot >= 0 and input.hotbar_slot < Inventory.HOTBAR_SIZE:
+		player.selected_slot = input.hotbar_slot
+
+	var was_on_ground: bool = player.on_ground
+	player.last_fall_damage = 0.0
+	if player.on_ground or player.on_ladder:
+		player.fall_peak_y = player.pos.y
+	else:
+		player.fall_peak_y = minf(player.fall_peak_y, player.pos.y)
+
+	# Cooldowns & regeneration
+	tick_player_timers(player, dt)
 
 	# Coyote time & Jump buffer
 	if player.on_ground or player.on_ladder:
@@ -108,11 +114,13 @@ static func step_player(player: PlayerEntity, input: InputState, chunk_mgr: Chun
 	elif input.jump_released and player.vel.y < -140.0 and not player.on_ladder:
 		player.vel.y *= 0.55
 
-	# Vertical velocity (Ladder vs Gravity)
+	# Vertical velocity (Ladder vs Gravity scaled smoothly by biome/layer)
+	var grav_g: float = chunk_mgr.get_gravity_scale_at(player.pos)
 	if player.on_ladder:
 		player.vel.y = clampf(input.move_y, -1.0, 1.0) * LADDER_SPEED
 	else:
-		player.vel.y = minf(MAX_FALL_SPEED, player.vel.y + GRAVITY * dt)
+		var eff_max_fall: float = MAX_FALL_SPEED * maxf(0.32, sqrt(grav_g))
+		player.vel.y = minf(eff_max_fall, player.vel.y + GRAVITY * grav_g * dt)
 
 	# Move X with 1-tile auto-step
 	var dx: float = player.vel.x * dt
@@ -121,10 +129,12 @@ static func step_player(player: PlayerEntity, input: InputState, chunk_mgr: Chun
 		if not _collides_aabb(target_x, chunk_mgr):
 			player.pos.x = target_x.x
 		elif player.on_ground:
-			# Try auto-step up 1 tile (16 px)
+			# Try smooth auto-step up 1 tile (16 px), verifying ceiling clearance above current position first
+			var head_clear: Vector2 = Vector2(player.pos.x, player.pos.y - TILE_SIZE)
 			var step_pos: Vector2 = Vector2(player.pos.x + dx, player.pos.y - TILE_SIZE)
-			if not _collides_aabb(step_pos, chunk_mgr):
+			if not _collides_aabb(head_clear, chunk_mgr) and not _collides_aabb(step_pos, chunk_mgr):
 				player.pos = step_pos
+				player.step_visual_offset_y = minf(TILE_SIZE, player.step_visual_offset_y + TILE_SIZE)
 			else:
 				player.vel.x = 0.0
 		else:
@@ -151,8 +161,17 @@ static func step_player(player: PlayerEntity, input: InputState, chunk_mgr: Chun
 						landed_plat = true
 						break
 		if not landed_plat:
-			player.pos.y = target_y.y
-			player.on_ground = false
+			# Fix low-gravity grounded flicker (e.g. Moon 0.16g where vel.y*dt = 0.0427 < 0.05 epsilon)
+			var kept_ground: bool = false
+			if was_on_ground and player.vel.y >= 0.0 and not player.on_ladder and input.move_y <= 0.5:
+				var probe_y: Vector2 = Vector2(player.pos.x, player.pos.y + 0.6)
+				if _collides_aabb(probe_y, chunk_mgr):
+					player.on_ground = true
+					player.vel.y = 0.0
+					kept_ground = true
+			if not kept_ground:
+				player.pos.y = target_y.y
+				player.on_ground = false
 	else:
 		if player.vel.y > 0.0:
 			var bottom_y: float = target_y.y + PlayerEntity.HALF_H - 0.05
@@ -165,13 +184,26 @@ static func step_player(player: PlayerEntity, input: InputState, chunk_mgr: Chun
 			player.pos.y = float(hit_tile_y + 1) * TILE_SIZE + PlayerEntity.HALF_H
 		player.vel.y = 0.0
 
+	# Horizontal wrap for finite cylindrical worlds + hard vertical floor above planetary core
+	var topo: WorldTopology = chunk_mgr.get_active_topology()
+	if topo != null:
+		if topo.wrap_x:
+			player.pos.x = topo.wrap_world_x(player.pos.x)
+		var max_y: float = float(topo.bottom_y - 6) * TILE_SIZE - PlayerEntity.HALF_H
+		if player.pos.y > max_y:
+			player.pos.y = max_y
+			if player.vel.y > 0.0:
+				player.vel.y = 0.0
+			player.on_ground = true
+
 	# Animation timer & Fall damage resolution
 	if player.on_ladder:
 		player.fall_peak_y = player.pos.y
 	elif not was_on_ground and player.on_ground and player.fall_peak_y < INF:
 		var fall_tiles: float = (player.pos.y - player.fall_peak_y) / TILE_SIZE
-		if fall_tiles > SAFE_FALL_TILES and not player.is_invulnerable():
-			var raw_fall_dmg: float = (fall_tiles - SAFE_FALL_TILES) * FALL_DMG_PER_TILE
+		var eff_safe_fall: float = SAFE_FALL_TILES / maxf(0.20, grav_g)
+		if fall_tiles > eff_safe_fall and not player.is_invulnerable():
+			var raw_fall_dmg: float = (fall_tiles - eff_safe_fall) * FALL_DMG_PER_TILE * grav_g
 			var f_res: Dictionary = CombatSystem.resolve_damage_to_player(player, raw_fall_dmg, false)
 			player.last_fall_damage = float(f_res.get("damage", 0.0))
 		player.fall_peak_y = player.pos.y
